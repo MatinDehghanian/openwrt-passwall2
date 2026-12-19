@@ -61,7 +61,7 @@ local tab_name = self.tab_name
 		flex: 0 0 6.5em;
 	}
 
-	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td:is([data-name="_node"], [data-name="_proxy_tag"]) {
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td:is([data-name="_node"], [data-name="_proxy_tag"], [data-name="_fallback"]) {
 		flex: 1 1 calc(100% - 6.5em);
 		min-width: 0;
 	}
@@ -109,6 +109,25 @@ local tab_name = self.tab_name
 			proxy_tag_dom?.classList.remove('shunt_hidden');
 		}
 	}
+	function check_fallback(id, val) {
+		const dom_id = "cbid.table." + id + ".";
+		const cbid = dom_id + "_fallback";
+		const fallback_dom = document.getElementById(cbid + ".main");
+		if (!val) {
+			const selectNode = document.getElementById(dom_id + "_node");
+			val = selectNode.value;
+		}
+		if (val == "" || val == "_blackhole" || val == "_default") {
+			const hiddenSelect = document.getElementById(cbid);
+			const labelSpan = document.getElementById(cbid + ".label");
+			const searchInput = document.getElementById(cbid + ".search");
+			const listContainer = document.getElementById(cbid + ".list");
+			lv_change(cbid, listContainer, hiddenSelect, labelSpan, searchInput, "", "<%:Close (Not use)%>");
+			fallback_dom?.classList.add('shunt_hidden');
+		} else {
+			fallback_dom?.classList.remove('shunt_hidden');
+		}
+	}
 	function refresh_depends() {
 		const table_dom = document.getElementById("cbi-<%=config%>-<%=section_type%>");
 		if (table_dom) {
@@ -116,6 +135,7 @@ local tab_name = self.tab_name
 			for (let i = 1; i < trs.length;i++) {
 				check_fakedns(i);
 				check_proxy_tag(i);
+				check_fallback(i);
 			}
 		}
 	}
@@ -187,6 +207,7 @@ local tab_name = self.tab_name
 						let new_val = el.target.value
 						check_fakedns(i, new_val);
 						check_proxy_tag(i, new_val);
+						check_fallback(i, new_val);
 					});
 					if (i == trs.length - 1) {
 						const newArray = window.lv_dropdown_data["cbid.table." + i + "._node"].ungrouped.filter(item => item.key !== "_default");

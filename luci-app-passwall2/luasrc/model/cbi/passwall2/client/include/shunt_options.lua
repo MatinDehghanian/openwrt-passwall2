@@ -149,6 +149,20 @@ for k, v in pairs(groups) do
 	shunt_group:value(k)
 end
 
+o = add_option(Value, "shunt_fallback_url", translate("Fallback Probe URL"))
+o:value("https://www.google.com/generate_204", "Google")
+o:value("https://cp.cloudflare.com/", "Cloudflare")
+o:value("https://www.gstatic.com/generate_204", "Gstatic")
+o:value("https://x.com", "X")
+o.default = "https://www.google.com/generate_204"
+o.placeholder = "https://www.google.com/generate_204"
+o.description = translate("The URL used to detect whether a shunt rule's primary node is reachable before switching to its fallback node.")
+
+o = add_option(Value, "shunt_fallback_interval", translate("Fallback Probe Interval"))
+o.default = "30s"
+o.placeholder = "30s"
+o.description = translate("The interval between health checks for shunt rules that have a fallback node (e.g. '15s', '30s', '1m').")
+
 local shunt_group_val = m:get(current_node_id, "shunt_group") or ""
 shunt_group_val = shunt_group_val:lower()
 local shunt_rules = {}
@@ -160,6 +174,7 @@ m:foreach("shunt_rules", function(e)
 		e.remarks = e.remarks or e[".name"]
 		e["_node_option"] = e[".name"]
 		e["_node_default"] = ""
+		e["_fallback_option"] = e[".name"] .. "_fallback"
 		e["_fakedns_option"] = e[".name"] .. "_fakedns"
 		e["_proxy_tag_option"] = e[".name"] .. "_proxy_tag"
 		table.insert(shunt_rules, e)
@@ -170,6 +185,7 @@ table.insert(shunt_rules, {
 	remarks = translate("Default"),
 	_node_option = "default_node",
 	_node_default = "_direct",
+	_fallback_option = "default_fallback",
 	_fakedns_option = "default_fakedns",
 	_proxy_tag_option = "default_proxy_tag",
 })
@@ -246,6 +262,28 @@ proxy_tag_node.remove = function(self, section)
 	return m:del(current_node_id, shunt_rules[section]["_proxy_tag_option"])
 end
 
+_fallback = s2:option(ListValue, "_fallback", string.format('<a style="color:#11cdef" title="%s">%s</a>',
+	translate("Switch to this node automatically when the primary node has no connection."),
+	translate("Fallback")))
+_fallback.template = m:template_path("/cbi/nodes_listvalue")
+_fallback.group = {"","",""}
+_fallback:value("", translate("Close (Not use)"))
+_fallback:value("_direct", translate("Direct Connection"))
+_fallback:value("_blackhole", translate("Blackhole (Block)"))
+_fallback.cfgvalue = function(self, section)
+	return m:get(current_node_id, shunt_rules[section]["_fallback_option"])
+end
+_fallback.write = function(self, section, value)
+	if node_save_before and node_save_before ~= current_node_id then return end
+	if load_shunt == "1" then return end
+	return m:set(current_node_id, shunt_rules[section]["_fallback_option"], value)
+end
+_fallback.remove = function(self, section)
+	if node_save_before and node_save_before ~= current_node_id then return end
+	if load_shunt == "1" then return end
+	return m:del(current_node_id, shunt_rules[section]["_fallback_option"])
+end
+
 for k1, v1 in pairs(node_list) do
 	if k1 ~= "shunt_list" then
 		for i, v in ipairs(v1) do
@@ -254,6 +292,9 @@ for k1, v1 in pairs(node_list) do
 
 			proxy_tag_node:value(v.id, v.remark)
 			proxy_tag_node.group[#proxy_tag_node.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
+
+			_fallback:value(v.id, v.remark)
+			_fallback.group[#_fallback.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
 		end
 	end
 end

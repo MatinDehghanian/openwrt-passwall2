@@ -162,6 +162,9 @@ function uci_save(cursor, config, commit, apply)
 		if commit then
 			if apply then
 				cursor:commit(config)
+				if config == c_config or config == s_config then
+					sys.call("(sleep 1; /etc/init.d/" .. config .. " restart) >/dev/null 2>&1 &")
+				end
 			else
 				sh_uci_commit(config)
 			end
@@ -1790,6 +1793,12 @@ function set_default_cbi()
 			if is_js_luci() == true then
 				self.apply_on_parse = false
 				self.is_js_luci = true
+				self.on_after_apply = function(map)
+					if map.skip_pw2_restart then return end
+					if map.config == c_config or map.config == s_config then
+						sys.call("(sleep 1; /etc/init.d/" .. map.config .. " restart) >/dev/null 2>&1 &")
+					end
+				end
 			end
 		end
 		function Map.foreach(self, stype, func)

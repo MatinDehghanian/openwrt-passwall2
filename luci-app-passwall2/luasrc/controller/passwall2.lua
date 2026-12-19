@@ -40,6 +40,7 @@ function index()
 	if nixio.fs.access("/usr/sbin/haproxy") then
 		entry({"admin", "services", appname, "haproxy"}, cbi(appname .. "/client/haproxy"), _("Load Balancing"), 93).leaf = true
 	end
+	entry({"admin", "services", appname, "killswitch"}, cbi(appname .. "/client/killswitch"), _("Kill Switch"), 94).leaf = true
 	entry({"admin", "services", appname, "app_update"}, cbi(appname .. "/client/app_update"), _("App Update"), 95).leaf = true
 	entry({"admin", "services", appname, "rule"}, cbi(appname .. "/client/rule"), _("Rule Manage"), 96).leaf = true
 	if api.finded_com("geoview") then
@@ -75,6 +76,8 @@ function index()
 	entry({"admin", "services", appname, "clear_log"}, call("clear_log")).leaf = true
 	entry({"admin", "services", appname, "index_status"}, call("index_status")).leaf = true
 	entry({"admin", "services", appname, "haproxy_status"}, call("haproxy_status")).leaf = true
+	entry({"admin", "services", appname, "killswitch_status"}, call("killswitch_status")).leaf = true
+	entry({"admin", "services", appname, "killswitch_rules"}, call("killswitch_rules")).leaf = true
 	entry({"admin", "services", appname, "socks_status"}, call("socks_status")).leaf = true
 	entry({"admin", "services", appname, "connect_status"}, call("connect_status")).leaf = true
 	entry({"admin", "services", appname, "ping_node"}, call("ping_node")).leaf = true
@@ -289,6 +292,21 @@ function haproxy_status()
 	local e = {}
 	e["status"] = luci.sys.call(string.format("/bin/busybox top -bn1 | grep -v grep | grep '%s/bin/' | grep haproxy >/dev/null", appname)) == 0
 	http_write_json(e)
+end
+
+function killswitch_status()
+	local status = luci.sys.exec("/usr/libexec/passwall2-killswitch/status 2>/dev/null") or ""
+	status = api.trim(status)
+	http_write_json({ status = status ~= "" and status or "Unknown" })
+end
+
+function killswitch_rules()
+	local ok, policy = pcall(dofile, "/usr/libexec/passwall2-killswitch/policy.lua")
+	if not ok or not policy then
+		http_write_json({ active = false, rule_count = 0, direct_rules = {}, direct_ip_count = 0, auto_endpoints_count = 0, hostname_nodes = 0, proxy_direct_fallback = {} })
+		return
+	end
+	http_write_json(policy.summary(uci))
 end
 
 function socks_status()
@@ -518,6 +536,13 @@ function delete_select_nodes()
 		remove_selected_from_list(t, "balancing_node")
 		if selected[t.fallback_node] then
 			uci_del(id, "fallback_node")
+		end
+		if t.protocol == "_shunt" then
+			for k, v in pairs(t) do
+				if type(k) == "string" and k:match("_fallback$") and selected[v] then
+					uci_del(id, k)
+				end
+			end
 		end
 	end)
 

@@ -363,6 +363,13 @@ function s2.remove(e, t)
 		if s.fallback_node == t then
 			map:del(s[".name"], "fallback_node")
 		end
+		if s.protocol == "_shunt" then
+			for k, v in pairs(s) do
+				if type(k) == "string" and k:match("_fallback$") and v == t then
+					map:del(s[".name"], k)
+				end
+			end
+		end
 	end)
 	TypedSection.remove(e, t)
 end

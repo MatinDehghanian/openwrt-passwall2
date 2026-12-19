@@ -2686,3 +2686,174 @@ msgstr "توجه: حالت خودکار تلاش می‌کند DNS گره را �
 
 msgid "Never expires"
 msgstr "بدون انقضا"
+
+msgid "ArvanCloud Connection"
+msgstr "اتصال ابرآروان"
+
+msgid "X Connection"
+msgstr "اتصال X"
+
+msgid "Kill Switch"
+msgstr "کیل سوئیچ"
+
+msgid "Independent dual-stack nftables egress guard. Active modes disable flow offloading. Configure from a trusted local connection; incorrect settings can block Internet access."
+msgstr "محافظ خروجی مستقل دوپشته‌ای nftables. حالت‌های فعال، شتاب‌دهی جریان (Flow Offloading) را غیرفعال می‌کنند. از طریق اتصال محلی مورد اعتماد پیکربندی کنید؛ تنظیم اشتباه ممکن است دسترسی به اینترنت را مسدود کند."
+
+msgid "Protection"
+msgstr "محافظت"
+
+msgid "Runtime status"
+msgstr "وضعیت زمان اجرا"
+
+msgid "Checking firewall..."
+msgstr "در حال بررسی فایروال..."
+
+msgid "Disabled"
+msgstr "غیرفعال"
+
+msgid "Smart - PassWall2 rules"
+msgstr "هوشمند — قوانین PassWall2"
+
+msgid "Strict - proxy only"
+msgstr "سخت‌گیرانه — فقط پروکسی"
+
+msgid "Smart uses the active PassWall2 shunt's direct address rules. Strict blocks all direct Internet destinations except the configured proxy transport endpoints."
+msgstr "حالت هوشمند از قوانین آدرس مستقیم شنت فعال PassWall2 استفاده می‌کند. حالت سخت‌گیرانه تمام مقصدهای مستقیم اینترنت را به جز آدرس سرورهای پروکسی ثبت‌شده مسدود می‌کند."
+
+msgid "PassWall2 Rule Manage"
+msgstr "مدیریت قوانین PassWall2"
+
+msgid "Trusted local interfaces"
+msgstr "رابط‌های محلی مورد اعتماد"
+
+msgid "Linux interface names, not UCI network names. Never add WAN, PPPoE, or an upstream device: doing so bypasses this guard."
+msgstr "نام رابط‌های لینوکسی، نه نام شبکه در UCI. هرگز WAN، PPPoE یا رابط بالادست را اضافه نکنید؛ این کار محافظ را دور می‌زند."
+
+msgid "Proxy transport endpoints"
+msgstr "نقاط پایانی انتقال پروکسی"
+
+msgid "One protocol,numeric-IP,port per entry. Add every node you may switch to, including UDP when required. For hostnames, configure a numeric server address and preserve TLS SNI; direct DNS bootstrap is blocked."
+msgstr "در هر خط یک مورد به صورت protocol,numeric-IP,port وارد کنید. تمام گره‌هایی را که ممکن است به آن‌ها سوئیچ کنید (و در صورت نیاز UDP) اضافه کنید. برای نام دامنه، IP عددی را تنظیم کرده و SNI را حفظ کنید؛ DNS مستقیم مسدود است."
+
+msgid "Expected tcp or udp, numeric IP, and port"
+msgstr "قالب مورد انتظار: tcp یا udp، IP عددی و پورت"
+
+msgid "Filter by action"
+msgstr "فیلتر بر اساس عملکرد"
+
+msgid "Refresh"
+msgstr "بروزرسانی"
+
+msgid "Open Rule Manage"
+msgstr "باز کردن مدیریت قوانین"
+
+msgid "Active shunt rules in PassWall2 order. The guard imports explicit IP, CIDR and GeoIP matches. Domain-only rules cannot open direct access. Refresh reads settings without applying them."
+msgstr "قوانین شنت فعال به ترتیب PassWall2. محافظ فقط تطابق‌های صریح IP، CIDR و GeoIP را وارد می‌کند. قوانین صرفاً مبتنی بر دامنه مجوز مستقیم نمی‌دهند. دکمه بروزرسانی فقط تنظیمات را می‌خواند."
+
+msgid "Additional match conditions apply. See Rule Manage."
+msgstr "شرایط تطابق اضافی اعمال می‌شود. مدیریت قوانین را بررسی کنید."
+
+msgid "This rule adds no direct IP exception to the guard."
+msgstr "این قانون هیچ استثنای IP مستقیمی به محافظ اضافه نمی‌کند."
+
+msgid "Direct fallback is blocked by the Smart guard for Proxy rules."
+msgstr "فالبک مستقیم برای قوانین پروکسی توسط محافظ هوشمند مسدود می‌شود."
+
+msgid "Default action"
+msgstr "عملکرد پیش‌فرض"
+
+msgid "No active PassWall2 shunt. Smart grants no direct address exceptions."
+msgstr "شنت فعال PassWall2 وجود ندارد. حالت هوشمند هیچ استثنای آدرس مستقیمی مجاز نمی‌کند."
+
+msgid "No matching rules."
+msgstr "هیچ قانون مطابقی یافت نشد."
+
+msgid "Reading PassWall2 rules..."
+msgstr "در حال خواندن قوانین PassWall2..."
+
+msgid "Could not read the active PassWall2 rules."
+msgstr "امکان خواندن قوانین فعال PassWall2 وجود ندارد."
+
+msgid "Fallback"
+msgstr "فالبک"
+
+msgid "Switch to this node automatically when the primary node has no connection."
+msgstr "در صورت قطع اتصال گره اصلی، به‌صورت خودکار به این گره سوئیچ می‌شود."
+
+msgid "Fallback Probe URL"
+msgstr "آدرس تست فالبک"
+
+msgid "The URL used to detect whether a shunt rule's primary node is reachable before switching to its fallback node."
+msgstr "آدرسی که برای بررسی در دسترس بودن گره اصلی قوانین شنت پیش از انتقال به گره فالبک استفاده می‌شود."
+
+msgid "Fallback Probe Interval"
+msgstr "بازه زمانی تست فالبک"
+
+msgid "The interval between health checks for shunt rules that have a fallback node (e.g. '15s', '30s', '1m')."
+msgstr "فاصله زمانی بین بررسی سلامت قوانین شنت که دارای گره فالبک هستند (مثلاً '15s'، '30s'، '1m')."
+
+msgid "Dual-stack nftables egress guard integrated with PassWall2. Active modes disable flow offloading. Configure from a trusted local connection; incorrect settings can block Internet access."
+msgstr "محافظ خروجی دوپشته‌ای nftables یکپارچه با PassWall2. حالت‌های فعال، شتاب‌دهی جریان (Flow Offloading) را غیرفعال می‌کنند. از طریق اتصال محلی مورد اعتماد پیکربندی کنید؛ تنظیم اشتباه ممکن است دسترسی به اینترنت را مسدود کند."
+
+msgid "Auto-allow numeric PassWall2 node endpoints"
+msgstr "مجاز کردن خودکار آدرس‌های عددی گره‌های PassWall2"
+
+msgid "Automatically permits numeric IP/port addresses from your PassWall2 nodes without DNS lookups. Hostname-based nodes still need a numeric entry below."
+msgstr "آدرس‌های IP عددی و پورت گره‌های PassWall2 را بدون نیاز به DNS به‌صورت خودکار مجاز می‌کند. گره‌های مبتنی بر نام دامنه همچنان نیازمند ثبت آدرس عددی در بخش زیر هستند."
+
+msgid "At least one trusted local interface is required."
+msgstr "حداقل یک رابط محلی مورد اعتماد الزامی است."
+
+msgid "Additional proxy transport endpoints"
+msgstr "نقاط پایانی اضافی انتقال پروکسی"
+
+msgid "One protocol,numeric-IP,port per entry. Add numeric IPs for hostname-based nodes or any extra endpoints you need; direct DNS bootstrap is blocked."
+msgstr "در هر خط یک مورد به صورت protocol,numeric-IP,port وارد کنید. آدرس‌های عددی گره‌های مبتنی بر دامنه یا هر نقطه پایانی اضافی مورد نیاز را ثبت کنید؛ DNS مستقیم مسدود است."
+
+msgid "Built-in dual-stack nftables egress guard synced automatically with PassWall2 rules, Direct IP List, LAN interface, and node endpoints."
+msgstr "محافظ خروجی داخلی دوپشته‌ای nftables که به‌صورت خودکار با قوانین PassWall2، لیست IP مستقیم (Direct IP List)، رابط LAN و گره‌ها همگام می‌شود."
+
+msgid "Smart (Follow PassWall2)"
+msgstr "هوشمند (پیروی از PassWall2)"
+
+msgid "Strict (Proxy Only)"
+msgstr "سخت‌گیرانه (فقط پروکسی)"
+
+msgid "Smart automatically follows PassWall2's active shunt rules, Direct IP List, LAN interface, and node endpoints. Strict blocks all direct Internet destinations except proxy endpoints."
+msgstr "حالت هوشمند به‌صورت خودکار از قوانین شنت فعال PassWall2، لیست IP مستقیم، رابط LAN و آدرس گره‌ها پیروی می‌کند. حالت سخت‌گیرانه تمام مقصدهای مستقیم اینترنت را به جز آدرس سرورهای پروکسی مسدود می‌کند."
+
+msgid "Synced PassWall2 Policy"
+msgstr "سیاست همگام‌شده PassWall2"
+
+msgid "Reading PassWall2 settings..."
+msgstr "در حال خواندن تنظیمات PassWall2..."
+
+msgid "Automatically permits numeric IP/port addresses from your PassWall2 nodes without DNS lookups."
+msgstr "آدرس‌های IP عددی و پورت گره‌های PassWall2 را بدون نیاز به DNS به‌صورت خودکار مجاز می‌کند."
+
+msgid "Optional. One protocol,numeric-IP,port per entry for hostname-based nodes or extra destinations."
+msgstr "اختیاری. در هر خط یک مورد به قالب protocol,numeric-IP,port برای گره‌های مبتنی بر دامنه یا مقصدهای اضافی."
+
+msgid "Extra local interfaces"
+msgstr "رابط‌های محلی اضافی"
+
+msgid "Optional. The OpenWrt LAN interface is detected automatically. Never add WAN, PPPoE, or an upstream interface."
+msgstr "اختیاری. رابط LAN روتر به‌صورت خودکار شناسایی می‌شود. هرگز WAN، PPPoE یا رابط بالادست را اضافه نکنید."
+
+msgid "No active shunt node"
+msgstr "گره شنت فعالی وجود ندارد"
+
+msgid "Direct shunt rules"
+msgstr "قوانین مستقیم شنت"
+
+msgid "Numeric nodes"
+msgstr "گره‌های عددی"
+
+msgid "Direct fallback blocked for Proxy rules"
+msgstr "فالبک مستقیم برای قوانین پروکسی مسدود شده"
+
+msgid "Hostname-based nodes detected"
+msgstr "گره‌های مبتنی بر نام دامنه شناسایی شد"
+
+msgid "pin their numeric IP below if needed."
+msgstr "در صورت نیاز IP عددی آن‌ها را در بخش زیر ثبت کنید."

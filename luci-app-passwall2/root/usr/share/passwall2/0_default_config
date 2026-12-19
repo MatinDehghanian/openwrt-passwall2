@@ -56,6 +56,11 @@ config global_subscribe
 
 config global_singbox
 
+config global_killswitch
+	option mode 'off'
+	option auto_node_endpoints '1'
+	list local_device 'br-lan'
+
 config nodes 'examplenode'
 	option remarks 'Example'
 	option type 'Xray'

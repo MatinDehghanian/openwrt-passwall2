@@ -945,6 +945,9 @@ start() {
 	fi
 	run_process_queue
 	start_crontab "$1"
+	if [ -x /usr/libexec/passwall2-killswitch/ctl ]; then
+		/usr/libexec/passwall2-killswitch/ctl apply >/dev/null 2>&1 || true
+	fi
 	log_i18n 0 "Running complete!"
 	echolog "\n"
 

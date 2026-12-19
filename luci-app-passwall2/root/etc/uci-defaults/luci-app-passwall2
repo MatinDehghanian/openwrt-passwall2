@@ -33,6 +33,11 @@ uci commit firewall
 [ ! -s "/etc/config/passwall2" ] && cp -f /usr/share/passwall2/0_default_config /etc/config/passwall2
 
 chmod +x /usr/share/passwall2/*.sh
+chmod +x /etc/init.d/passwall2-killswitch
+chmod +x /usr/libexec/passwall2-killswitch/ctl \
+	/usr/libexec/passwall2-killswitch/render \
+	/usr/libexec/passwall2-killswitch/rules \
+	/usr/libexec/passwall2-killswitch/status
 
 rm -rf /tmp/etc/passwall2_tmp
 

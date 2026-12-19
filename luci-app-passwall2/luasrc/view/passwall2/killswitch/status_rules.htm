@@ -1,0 +1,74 @@
+<%
+local api = self.map.api
+-%>
+<script type="text/javascript">
+//<![CDATA[
+(function() {
+	function pollKillswitchStatus() {
+		var el = document.getElementById('_pw2ks_status');
+		if (!el) return;
+		XHR.get('<%=api.url("killswitch_status")%>', null, function(x, rv) {
+			if (!el) return;
+			var msg = (rv && rv.status) ? rv.status : '<%:Unknown%>';
+			el.textContent = msg;
+			if (msg.indexOf('Active:') === 0) {
+				el.style.color = '#2dce89';
+			} else if (msg.indexOf('ERROR:') === 0 || msg.indexOf('DEGRADED:') === 0) {
+				el.style.color = '#fb6340';
+			} else if (msg.indexOf('Pending:') === 0) {
+				el.style.color = '#fb9a05';
+			} else {
+				el.style.color = '';
+			}
+		});
+	}
+
+	function pollKillswitchSummary() {
+		var el = document.getElementById('_pw2ks_summary');
+		if (!el) return;
+		XHR.get('<%=api.url("killswitch_rules")%>', null, function(x, rv) {
+			if (!el || !rv) return;
+			while (el.firstChild) el.removeChild(el.firstChild);
+
+			var parts = [];
+			if (rv.active) {
+				var shuntText = '<%:Shunt%>: ' + (rv.shunt_name || '-') + ' (<%:Default%>: ' + (rv.default || '-');
+				if (rv.default_fallback) shuntText += ' → ' + rv.default_fallback;
+				shuntText += ')';
+				parts.push(shuntText);
+			} else {
+				parts.push('<%:No active shunt node%>');
+			}
+			var dr = Array.isArray(rv.direct_rules) ? rv.direct_rules : [];
+			parts.push('<%:Direct shunt rules%>: ' + (dr.length ? dr.join(', ') : '0'));
+			parts.push('<%:Direct IP List%>: ' + (rv.direct_ip_count || 0));
+			parts.push('<%:Numeric nodes%>: ' + (rv.auto_endpoints_count || 0));
+
+			var line = document.createElement('div');
+			line.textContent = parts.join(' · ');
+			el.appendChild(line);
+
+			var pfb = Array.isArray(rv.proxy_direct_fallback) ? rv.proxy_direct_fallback : [];
+			if (pfb.length > 0) {
+				var w1 = document.createElement('div');
+				w1.style.cssText = 'color:#fb9a05;margin-top:.25em;font-size:.9em;';
+				w1.textContent = '<%:Direct fallback blocked for Proxy rules%>: ' + pfb.join(', ');
+				el.appendChild(w1);
+			}
+			if (rv.hostname_nodes && rv.hostname_nodes > 0) {
+				var w2 = document.createElement('div');
+				w2.style.cssText = 'color:#fb9a05;margin-top:.25em;font-size:.9em;';
+				w2.textContent = '<%:Hostname-based nodes detected%>: ' + rv.hostname_nodes + ' — <%:pin their numeric IP below if needed.%>';
+				el.appendChild(w2);
+			}
+		});
+	}
+
+	document.addEventListener('DOMContentLoaded', function() {
+		pollKillswitchStatus();
+		pollKillswitchSummary();
+		setInterval(pollKillswitchStatus, 5000);
+	});
+})();
+//]]>
+</script>

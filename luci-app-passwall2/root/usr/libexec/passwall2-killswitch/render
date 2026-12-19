@@ -1,0 +1,169 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Pure renderer: no network or nft side effects. Inputs are newline-delimited files.
+set -eu
+[ "$#" -ge 3 ] || exit 2
+mode=$1
+case "$mode" in strict|smart) ;; *) exit 2;; esac
+local_devices=$2
+endpoints=$3
+dir=${4:-}
+# Whitelist grammar before placing anything inside an nft transaction.
+devices=$(awk '
+ NF == 0 { next }
+ $0 !~ /^[A-Za-z0-9_.:-]+$/ || length($0) > 15 || $0 == "lo" { bad=1; next }
+ { if (!seen[$0]++) { printf "%s\"%s\"", n++ ? ", " : "", $0 } }
+ END { if (bad || !n) exit 1 }
+' "$local_devices")
+endpoint_rules=$(awk -F, '
+ NF == 0 { next }
+ NF != 3 || $1 !~ /^(tcp|udp)$/ || $2 !~ /^[0-9A-Fa-f:.]+$/ ||
+ $3 !~ /^[0-9]+$/ || $3 < 1 || $3 > 65535 ||
+ $2 == "0.0.0.0" || $2 == "::" { bad=1; next }
+ { family = index($2, ":") ? "ip6" : "ip"
+   if (family == "ip" && $2 !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { bad=1; next }
+   printf "    %s daddr %s %s dport %d counter accept\n", family, $2, $1, $3
+ }
+ END { if (bad) exit 1 }
+' "$endpoints")
+geo_set() {
+	awk -v family="$1" '
+	 NF == 0 { next }
+	 {
+	  if (split($0, a, "/") != 2 || a[2] !~ /^[0-9]+$/) { bad=1; next }
+	  if (family == 4 && (a[1] !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ || a[2] < 4 || a[2] > 32)) { bad=1; next }
+	  if (family == 6 && (a[1] !~ /^[0-9A-Fa-f:.]+$/ || !index(a[1], ":") || a[2] < 4 || a[2] > 128)) { bad=1; next }
+	  if (++count > 100000) { bad=1; next }
+	  if (!seen[$0]++) printf "%s%s", n++ ? ",\n        " : "", $0
+	 }
+	 END { if (bad) exit 1 }
+	' "$2"
+}
+ip_set() {
+	awk -v family="$1" '
+	 NF == 0 { next }
+	 {
+	  if (family == 4 && $0 !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/) { bad=1; next }
+	  if (family == 6 && ($0 !~ /^[0-9A-Fa-f:.]+(\/[0-9]+)?$/ || !index($0, ":"))) { bad=1; next }
+	  if ($0 == "0.0.0.0" || $0 == "0.0.0.0/0" || $0 == "::" || $0 == "::/0") { bad=1; next }
+	  if (++count > 10000) { bad=1; next }
+	  if (!seen[$0]++) printf "%s%s", n++ ? ", " : "", $0
+	 }
+	 END { if (bad) exit 1 }
+	' "$2"
+}
+port_set() {
+	awk '
+	 NF == 0 { next }
+	 $0 !~ /^[0-9]+$/ || $0 < 1 || $0 > 65535 { bad=1; next }
+	 { if (!seen[$0]++) printf "%s%s", n++ ? ", " : "", $0 }
+	 END { if (bad) exit 1 }
+	' "$1"
+}
+# Replacing the complete owned table in a single transaction removes stale
+# sets/chains without ever publishing an empty guard. Never flush the ruleset.
+cat <<RULES
+add table inet pw2ks
+delete table inet pw2ks
+table inet pw2ks {
+  comment "passwall2-killswitch:$mode"
+  set local_devices {
+    type ifname
+    elements = { $devices }
+  }
+RULES
+matches=
+smart_egress=
+if [ "$mode" = smart ]; then
+	[ -n "$dir" ] && [ -f "$dir/plan" ] || exit 1
+	while read -r idx verdict network; do
+		case "$idx" in ""|*[!0-9]*) exit 1;; esac
+		case "$verdict" in accept|drop) ;; *) exit 1;; esac
+		case "$network" in
+			all) qualifier=;;
+			tcp|udp) qualifier="meta l4proto $network ";;
+			*) exit 1;;
+		esac
+		for family in 4 6; do
+			name="set${idx}_$family"
+			values=$(geo_set "$family" "$dir/$name")
+			[ -n "$values" ] || continue
+			protocol=ip
+			[ "$family" = 4 ] || protocol=ip6
+			printf '  set %s { type ipv%s_addr; flags interval; auto-merge; elements = { %s }\n  }\n' "$name" "$family" "$values"
+			matches="$matches
+    ${qualifier}$protocol daddr @$name counter $verdict"
+		done
+	done < "$dir/plan"
+
+	# Router-local PassWall2 runtime VPS node IPs (for hostname-based nodes) on exact node ports only
+	vps4=$( [ -f "$dir/vps4" ] && ip_set 4 "$dir/vps4" || true )
+	vps6=$( [ -f "$dir/vps6" ] && ip_set 6 "$dir/vps6" || true )
+	p_tcp=$( [ -f "$dir/vps_ports_tcp" ] && port_set "$dir/vps_ports_tcp" || true )
+	p_udp=$( [ -f "$dir/vps_ports_udp" ] && port_set "$dir/vps_ports_udp" || true )
+	if [ -n "$vps4" ]; then
+		printf '  set pw2_vps4 { type ipv4_addr; flags interval; auto-merge; elements = { %s } }\n' "$vps4"
+		[ -z "$p_tcp" ] || smart_egress="$smart_egress
+    ip daddr @pw2_vps4 tcp dport { $p_tcp } counter accept"
+		[ -z "$p_udp" ] || smart_egress="$smart_egress
+    ip daddr @pw2_vps4 udp dport { $p_udp } counter accept"
+	fi
+	if [ -n "$vps6" ]; then
+		printf '  set pw2_vps6 { type ipv6_addr; flags interval; auto-merge; elements = { %s } }\n' "$vps6"
+		[ -z "$p_tcp" ] || smart_egress="$smart_egress
+    ip6 daddr @pw2_vps6 tcp dport { $p_tcp } counter accept"
+		[ -z "$p_udp" ] || smart_egress="$smart_egress
+    ip6 daddr @pw2_vps6 udp dport { $p_udp } counter accept"
+	fi
+	# Router-local PassWall2 direct upstream DNS server only (clients remain blocked in forward_guard)
+	if [ -f "$dir/smart_dns" ] && [ -s "$dir/smart_dns" ]; then
+		sdns=$(awk -F, '
+		 NF == 0 { next }
+		 NF != 3 || $1 !~ /^(tcp|udp)$/ || $2 !~ /^[0-9A-Fa-f:.]+$/ ||
+		 $3 !~ /^[0-9]+$/ || $3 < 1 || $3 > 65535 ||
+		 $2 == "0.0.0.0" || $2 == "::" { bad=1; next }
+		 { family = index($2, ":") ? "ip6" : "ip"
+		   if (family == "ip" && $2 !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { bad=1; next }
+		   printf "    %s daddr %s %s dport %d counter accept\n", family, $2, $1, $3
+		 }
+		 END { if (bad) exit 1 }
+		' "$dir/smart_dns")
+		[ -z "$sdns" ] || smart_egress="$smart_egress
+$sdns"
+	fi
+fi
+cat <<RULES
+  chain address_policy {$matches
+    counter drop
+  }
+RULES
+cat <<'RULES'
+  # Clients are never allowed to use the proxy-server endpoint exception.
+  # TPROXY/REDIRECT traffic delivered locally never traverses this hook.
+  chain forward_guard {
+    type filter hook forward priority -10; policy accept;
+    oifname @local_devices accept
+    tcp dport { 53, 853 } counter drop
+    udp dport { 53, 853 } counter drop
+    jump address_policy
+  }
+  # Check WAN-bound packets after routing (including local proxy sockets).
+  # This is deliberately not an output-hook mark-based exception.
+  chain egress_guard {
+    type filter hook postrouting priority -10; policy accept;
+    oifname "lo" accept
+    oifname @local_devices accept
+    # Link maintenance, not general Internet access.
+    ip protocol udp udp sport 68 udp dport 67 accept
+    ip6 nexthdr udp udp sport 546 udp dport 547 accept
+    ip6 hoplimit 255 icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } accept
+RULES
+[ -z "$endpoint_rules" ] || printf '%s\n' "$endpoint_rules"
+[ -z "$smart_egress" ] || printf '%s\n' "$smart_egress"
+cat <<'RULES'
+    tcp dport { 53, 853 } counter drop
+    udp dport { 53, 853 } counter drop
+    jump address_policy
+  }
+}
+RULES

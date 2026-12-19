@@ -1712,6 +1712,60 @@ function gen_config(var)
 			local function gen_shunt_node(rule_name, _node_id)
 				if not rule_name then return nil end
 				if not _node_id then _node_id = node[rule_name] end
+				if not _node_id or _node_id == "" then return nil end
+
+				local fallback_node_id = node[rule_name .. "_fallback"]
+				if not fallback_node_id or fallback_node_id == "" or fallback_node_id == _node_id or fallback_node_id == "_blackhole" or _node_id == "_blackhole" or (_node_id == "_default" and rule_name ~= "default") then
+					fallback_node_id = nil
+				end
+				if fallback_node_id then
+					local fallback_tag = nil
+					if fallback_node_id == "_direct" then
+						fallback_tag = "direct"
+					else
+						fallback_tag = gen_outbound_get_tag(flag, fallback_node_id, "fb-" .. rule_name, {
+							fragment = singbox_settings.fragment == "1",
+							record_fragment = singbox_settings.record_fragment == "1",
+						})
+					end
+					if fallback_tag then
+						local primary_tag = nil
+						if _node_id == "_direct" then
+							primary_tag = "direct"
+						else
+							local proxy_table = {
+								fragment = singbox_settings.fragment == "1",
+								record_fragment = singbox_settings.record_fragment == "1",
+							}
+							local preproxy_node_id = node[rule_name .. "_proxy_tag"]
+							if preproxy_node_id == _node_id then preproxy_node_id = nil end
+							if preproxy_node_id then
+								proxy_table.chain_proxy = "2"
+								proxy_table.to_node = _node_id
+								primary_tag = gen_outbound_get_tag(flag, preproxy_node_id, "sfb-" .. rule_name, proxy_table)
+							else
+								primary_tag = gen_outbound_get_tag(flag, _node_id, "sfb-" .. rule_name, proxy_table)
+							end
+						end
+						if primary_tag and primary_tag ~= fallback_tag then
+							local probe_interval = api.format_go_time(node.shunt_fallback_interval)
+							if probe_interval == "0s" then probe_interval = "30s" end
+							local probe_url = (node.shunt_fallback_url and node.shunt_fallback_url ~= "") and node.shunt_fallback_url or "https://www.google.com/generate_204"
+							table.insert(outbounds, {
+								type = "urltest",
+								tag = rule_name,
+								outbounds = { primary_tag, fallback_tag },
+								url = probe_url,
+								interval = probe_interval,
+								tolerance = 5000,
+								idle_timeout = "30m",
+								interrupt_exist_connections = false,
+							})
+							return rule_name
+						end
+					end
+				end
+
 				if _node_id == "_direct" then
 					return "direct"
 				elseif _node_id == "_blackhole" then

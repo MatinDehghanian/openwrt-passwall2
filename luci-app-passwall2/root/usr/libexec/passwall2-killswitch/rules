@@ -1,0 +1,6 @@
+#!/usr/bin/lua
+-- SPDX-License-Identifier: GPL-2.0-or-later
+if #arg ~= 0 then os.exit(2) end
+local policy = dofile("/usr/libexec/passwall2-killswitch/policy.lua")
+local u = require("uci").cursor()
+print(require("luci.jsonc").stringify(policy.read(u)))

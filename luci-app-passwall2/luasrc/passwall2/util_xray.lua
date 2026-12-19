@@ -1292,6 +1292,11 @@ function gen_config(var)
 						timeout = "5s"
 					}
 				}
+				local has_blc = false
+				for _, s in ipairs(burstObservatory.subjectSelector) do
+					if s == "blc-" then has_blc = true break end
+				end
+				if not has_blc then table.insert(burstObservatory.subjectSelector, "blc-") end
 			else
 				observatory = observatory or {
 					subjectSelector = { "blc-" },
@@ -1299,6 +1304,11 @@ function gen_config(var)
 					probeInterval = t,
 					enableConcurrency = true
 				}
+				local has_blc = false
+				for _, s in ipairs(observatory.subjectSelector) do
+					if s == "blc-" then has_blc = true break end
+				end
+				if not has_blc then table.insert(observatory.subjectSelector, "blc-") end
 			end
 		end
 		local loopback_outbound = gen_loopback(loopback_tag, loopback_dst)
@@ -1491,9 +1501,117 @@ function gen_config(var)
 		if node.protocol == "_shunt" then
 			inner_fakedns = node.fakedns or "0"
 
+			local function ensure_observatory_selector(selector_prefix)
+				local probe_interval = api.format_go_time(node.shunt_fallback_interval)
+				if probe_interval == "0s" then
+					probe_interval = "30s"
+				elseif not probe_interval:find("[hm]") and (tonumber(probe_interval:match("%d+")) or 0) < 10 then
+					probe_interval = "10s"
+				end
+				local probe_url = (node.shunt_fallback_url and node.shunt_fallback_url ~= "") and node.shunt_fallback_url or "https://www.google.com/generate_204"
+				local target = burstObservatory or observatory
+				if not target then
+					observatory = {
+						subjectSelector = { selector_prefix },
+						probeUrl = probe_url,
+						probeInterval = probe_interval,
+						enableConcurrency = true
+					}
+					return
+				end
+				target.subjectSelector = target.subjectSelector or {}
+				for _, s in ipairs(target.subjectSelector) do
+					if s == selector_prefix then return end
+				end
+				table.insert(target.subjectSelector, selector_prefix)
+			end
+
 			local function gen_shunt_node(rule_name, _node_id)
 				if not rule_name then return nil end
 				if not _node_id then _node_id = node[rule_name] end
+				if not _node_id or _node_id == "" then return nil end
+
+				local fallback_node_id = node[rule_name .. "_fallback"]
+				if not fallback_node_id or fallback_node_id == "" or fallback_node_id == _node_id or _node_id == "_blackhole" or (_node_id == "_default" and rule_name ~= "default") then
+					fallback_node_id = nil
+				end
+				if fallback_node_id and _node_id ~= "_direct" then
+					local primary_node_obj = get_node_by_id(_node_id)
+					if not primary_node_obj or primary_node_obj.protocol == "_balancing" then
+						fallback_node_id = nil
+					end
+				end
+
+				if fallback_node_id then
+					local fallback_tag = nil
+					if fallback_node_id == "_direct" then
+						fallback_tag = "direct"
+					elseif fallback_node_id == "_blackhole" then
+						fallback_tag = "blackhole"
+					else
+						local fb_node = get_node_by_id(fallback_node_id)
+						if fb_node then
+							if fb_node.protocol == "_balancing" then
+								local _, fb_loopback = gen_balancer(fb_node, "fb-" .. rule_name)
+								if fb_loopback then
+									fallback_tag = fb_loopback.tag
+								end
+							else
+								fallback_tag = gen_outbound_get_tag(flag, fallback_node_id, "fb-" .. rule_name, {
+									fragment = xray_settings.fragment == "1",
+									noise = xray_settings.noise == "1",
+								})
+							end
+						end
+					end
+
+					if fallback_tag then
+						local primary_tag = nil
+						if _node_id == "_direct" then
+							primary_tag = "sfb-" .. rule_name
+							table.insert(outbounds, {
+								tag = primary_tag,
+								protocol = "freedom",
+								streamSettings = { sockopt = { mark = 255 } },
+								settings = { finalRules = {{ action = "allow" }} }
+							})
+						else
+							local proxy_table = {
+								fragment = xray_settings.fragment == "1",
+								noise = xray_settings.noise == "1",
+							}
+							local preproxy_node_id = node[rule_name .. "_proxy_tag"]
+							if preproxy_node_id == _node_id then preproxy_node_id = nil end
+							if preproxy_node_id then
+								proxy_table.chain_proxy = "2"
+								proxy_table.to_node = _node_id
+								primary_tag = gen_outbound_get_tag(flag, preproxy_node_id, "sfb-" .. rule_name, proxy_table)
+							else
+								primary_tag = gen_outbound_get_tag(flag, _node_id, "sfb-" .. rule_name, proxy_table)
+							end
+						end
+
+						if primary_tag then
+							local balancer_tag = "balancer-sfb-" .. rule_name
+							table.insert(balancers, {
+								tag = balancer_tag,
+								selector = { primary_tag },
+								fallbackTag = fallback_tag,
+								strategy = { type = "leastPing" }
+							})
+							ensure_observatory_selector(primary_tag:sub(1, 4) == "sfb-" and "sfb-" or primary_tag)
+							local loopback_outbound = gen_loopback(rule_name, "sfb-" .. rule_name)
+							if loopback_outbound then
+								table.insert(rules, {
+									inboundTag = { loopback_outbound.settings.inboundTag },
+									balancerTag = balancer_tag
+								})
+								return loopback_outbound.tag
+							end
+						end
+					end
+				end
+
 				if _node_id == "_direct" then
 					return "direct"
 				elseif _node_id == "_blackhole" then
@@ -1645,6 +1763,18 @@ function gen_config(var)
 					rule.network = "tcp,udp"
 				end
 				table.insert(rules, rule)
+			end
+
+			if burstObservatory and observatory and observatory.subjectSelector then
+				burstObservatory.subjectSelector = burstObservatory.subjectSelector or {}
+				local seen = {}
+				for _, s in ipairs(burstObservatory.subjectSelector) do seen[s] = true end
+				for _, s in ipairs(observatory.subjectSelector) do
+					if not seen[s] then
+						table.insert(burstObservatory.subjectSelector, s)
+						seen[s] = true
+					end
+				end
 			end
 
 			routing = {

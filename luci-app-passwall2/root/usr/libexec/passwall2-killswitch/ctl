@@ -1,0 +1,113 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+set -f
+BASE=/usr/libexec/passwall2-killswitch
+CFG=passwall2.@global_killswitch[0]
+TABLE=pw2ks
+STATUS=/var/run/passwall2-killswitch.status
+log() { logger -t passwall2-killswitch -- "$*"; printf '%s\n' "$*" >&2; }
+report() { printf '%s\n' "$*" > "$STATUS"; log "$*"; }
+remove_table() {
+	if nft list table inet "$TABLE" >/dev/null 2>&1; then
+		nft delete table inet "$TABLE"
+	fi
+}
+load_rules() {
+	nft -c -f "$1" && nft -f "$1"
+}
+[ "$#" -eq 1 ] || exit 2
+case "$1" in apply|remove) ;; *) exit 2;; esac
+mkdir -p /var/lock /var/run
+exec 9>/var/lock/passwall2-killswitch.lock
+flock -x 9
+if [ "$1" = remove ]; then
+	# Explicit removal is permitted only after disabling the UCI mode.
+	mode=$(uci -q get "$CFG.mode" || echo off)
+	[ -n "$mode" ] || mode=off
+	[ "$mode" = off ] || exit 1
+	remove_table
+	rm -f "$STATUS"
+	exit 0
+fi
+mode=$(uci -q get "$CFG.mode" || echo off)
+[ -n "$mode" ] || mode=off
+if [ "$mode" = off ]; then
+	remove_table
+	report "Disabled"
+	exit 0
+fi
+tmp=$(mktemp -d /tmp/pw2ks.XXXXXX)
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+: > "$tmp/devices"
+: > "$tmp/endpoints"
+: > "$tmp/empty"
+# Auto-detect OpenWrt LAN device, plus any extra local interfaces from PassWall2 settings.
+lan_dev=$(ubus call network.interface.lan status 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null || true)
+[ -n "$lan_dev" ] || lan_dev=$(uci -q get network.lan.device || true)
+[ -n "$lan_dev" ] || lan_dev=br-lan
+printf '%s\n' "$lan_dev" >> "$tmp/devices"
+for value in $(uci -q get "$CFG.local_device" || true); do
+	printf '%s\n' "$value" >> "$tmp/devices"
+done
+awk 'NF && !seen[$0]++' "$tmp/devices" > "$tmp/devices.uniq"
+mv "$tmp/devices.uniq" "$tmp/devices"
+
+for value in $(uci -q get "$CFG.endpoint" || true); do
+	printf '%s\n' "$value" >> "$tmp/endpoints"
+done
+auto_ep=$(uci -q get "$CFG.auto_node_endpoints" || echo 1)
+[ -n "$auto_ep" ] || auto_ep=1
+if [ "$auto_ep" = 1 ]; then
+	lua -e 'for _, ep in ipairs(dofile("/usr/libexec/passwall2-killswitch/policy.lua").collect_node_endpoints(require("uci").cursor())) do print(ep) end' >> "$tmp/endpoints" 2>/dev/null || true
+fi
+if [ -s "$tmp/endpoints" ]; then
+	awk 'NF && !seen[$0]++' "$tmp/endpoints" > "$tmp/endpoints.uniq"
+	mv "$tmp/endpoints.uniq" "$tmp/endpoints"
+fi
+# Default rescue rule keeps local management reachable and denies unknown egress.
+if ! "$BASE/render" strict "$tmp/devices" "$tmp/empty" > "$tmp/rescue"; then
+	printf '%s\n' br-lan > "$tmp/devices.rescue"
+	"$BASE/render" strict "$tmp/devices.rescue" "$tmp/empty" > "$tmp/rescue"
+fi
+fail_closed() {
+	if load_rules "$tmp/rescue"; then
+		report "DEGRADED: $*; restrictive guard installed (proxy and direct exceptions blocked)"
+	else
+		report "ERROR: $*; cannot install restrictive guard; verify nftables immediately"
+	fi
+	exit 1
+}
+# On boot, before geoview or other slow tasks, install a restrictive guard.
+if ! nft list table inet "$TABLE" >/dev/null 2>&1; then
+	load_rules "$tmp/rescue" || { report "ERROR: initial guard failed"; exit 1; }
+fi
+case "$mode" in strict|smart) ;; *) fail_closed "Invalid mode";; esac
+# A flowtable can bypass regular hooks for established traffic. Disable both
+# offloads and rebuild fw4 to retire existing accelerated flows.
+changed=0
+for opt in flow_offloading flow_offloading_hw; do
+	if [ "$(uci -q get "firewall.@defaults[0].$opt" || echo 0)" != 0 ]; then
+		uci set "firewall.@defaults[0].$opt=0" || fail_closed "Cannot disable offloading"
+		changed=1
+	fi
+done
+if [ "$changed" = 1 ]; then
+	uci commit firewall || fail_closed "Cannot persist offloading settings"
+fi
+if nft list table inet fw4 >/dev/null 2>&1; then
+	if [ "$changed" = 1 ] || nft list table inet fw4 | grep -q 'flowtable '; then
+		fw4 reload || fail_closed "Firewall reload failed; offloaded flows may persist"
+	fi
+fi
+if nft list ruleset | grep -q '^[[:space:]]*flowtable '; then
+	fail_closed "Flowtable remains active; protection cannot be guaranteed"
+fi
+if [ "$mode" = smart ]; then
+	# Revoke old Direct permissions before rebuilding a changed shunt.
+	load_rules "$tmp/rescue" || fail_closed "Cannot retire previous policy"
+	POLICY_DIR="$tmp" lua -e 'dofile("/usr/libexec/passwall2-killswitch/policy.lua").generate(require("uci").cursor(), os.getenv("POLICY_DIR"))' 2>/dev/null || fail_closed "Cannot compile PassWall2 shunt, Direct IP List, or GeoIP data"
+fi
+"$BASE/render" "$mode" "$tmp/devices" "$tmp/endpoints" "$tmp" > "$tmp/rules" || fail_closed "Invalid preferences or address policy"
+load_rules "$tmp/rules" || fail_closed "nftables rejected generated rules"
+report "Active: $mode; IPv4/IPv6 guard installed; flow offloading disabled"

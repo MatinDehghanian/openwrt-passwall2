@@ -1,0 +1,22 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Expose only status to LuCI. Do not expose the privileged control script via RPC.
+set -eu
+[ "$#" -eq 0 ] || exit 2
+mode=$(uci -q get passwall2.@global_killswitch[0].mode || echo off)
+[ -n "$mode" ] || mode=off
+if [ "$mode" = off ]; then
+	if nft list table inet pw2ks >/dev/null 2>&1; then
+		echo "Pending: disabling requested, guard still installed"
+	else
+		echo Disabled
+	fi
+	exit 0
+fi
+if ! nft list table inet pw2ks >/dev/null 2>&1; then
+	echo "ERROR: active mode requested but guard is missing"
+elif nft list ruleset | grep -q '^[[:space:]]*flowtable '; then
+	echo "ERROR: accelerated flowtable detected; protection not guaranteed"
+else
+	cat /var/run/passwall2-killswitch.status 2>/dev/null || echo "Guard installed; mode confirmation unavailable"
+fi
