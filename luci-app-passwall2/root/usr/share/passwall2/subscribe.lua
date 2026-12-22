@@ -287,38 +287,129 @@ do
 	uci_foreach("nodes", function(node)
 		local node_id = node[".name"]
 		if node.protocol and node.protocol == '_shunt' then
-			local rules = {}
+			local shunt_entries = {}
 			uci_foreach("shunt_rules", function(e)
-				if e[".name"] and e.remarks then
-					table.insert(rules, e)
-					table.insert(rules, {
-						[".name"] = e[".name"] .. "_proxy_tag",
-						remarks = e.remarks .. " " .. i18n.translate("Preproxy")
+				if e[".name"] then
+					table.insert(shunt_entries, {
+						primary_opt = e[".name"],
+						fallback_opt = e[".name"] .. "_fallback",
+						proxy_tag_opt = e[".name"] .. "_proxy_tag",
+						remarks = e.remarks or e[".name"],
+						is_default = false
 					})
 				end
 			end)
-			table.insert(rules, {
-				[".name"] = "default_node",
-				remarks = i18n.translatef("Default")
-			})
-			table.insert(rules, {
-				[".name"] = "default_proxy_tag",
-				remarks = i18n.translatef("Default") .. " " .. i18n.translate("Preproxy")
+			table.insert(shunt_entries, {
+				primary_opt = "default_node",
+				fallback_opt = "default_fallback",
+				proxy_tag_opt = "default_proxy_tag",
+				remarks = i18n.translatef("Default"),
+				is_default = true
 			})
 
-			for k, e in pairs(rules) do
-				local _node_id = node[e[".name"]] or nil
-				if _node_id then
-					local section = uci_get(_node_id) or {}
-					if section[".type"] == "nodes" then
-						CONFIG[#CONFIG + 1] = {
-							log = false,
-							currentNode = section,
-							remarks = i18n.translatef("Shunt [%s] node", e.remarks),
+			for _, entry in ipairs(shunt_entries) do
+				-- Register fallback before primary so primary's on_missing can use the remapped fallback ID.
+				local fb_config = nil
+				local fb_node_id = node[entry.fallback_opt]
+				if fb_node_id and fb_node_id ~= "" then
+					local fb_section = uci_get(fb_node_id) or {}
+					if fb_section[".type"] == "nodes" then
+						fb_config = {
+							log = true,
+							strict_remark = true,
+							currentNode = fb_section,
+							remarks = i18n.translatef("Shunt [%s] fallback", entry.remarks),
 							set = function(o, server)
-								if not server then server = "" end
-								uci_set(node_id, e[".name"], server)
-								o.newNodeId = server
+								if server and server ~= "" then
+									uci_set(node_id, entry.fallback_opt, server)
+									o.newNodeId = server
+								else
+									uci_del(node_id, entry.fallback_opt)
+									o.newNodeId = nil
+								end
+							end,
+							delete = function(o)
+								uci_del(node_id, entry.fallback_opt)
+								o.newNodeId = nil
+							end
+						}
+						CONFIG[#CONFIG + 1] = fb_config
+					end
+				end
+
+				local primary_node_id = node[entry.primary_opt]
+				if primary_node_id and primary_node_id ~= "" then
+					local primary_section = uci_get(primary_node_id) or {}
+					if primary_section[".type"] == "nodes" then
+						CONFIG[#CONFIG + 1] = {
+							log = true,
+							strict_remark = true,
+							currentNode = primary_section,
+							remarks = i18n.translatef("Shunt [%s] node", entry.remarks),
+							set = function(o, server)
+								if server and server ~= "" then
+									uci_set(node_id, entry.primary_opt, server)
+									o.newNodeId = server
+								else
+									uci_del(node_id, entry.primary_opt)
+									o.newNodeId = nil
+								end
+							end,
+							on_missing = function(o)
+								local old_remark = (o.currentNode and o.currentNode.remarks) or ""
+								local fb_id = (fb_config and fb_config.newNodeId) or uci_get(node_id, entry.fallback_opt)
+								local fb_valid = false
+								local fb_label = fb_id
+								if fb_id and fb_id ~= "" then
+									if fb_id == "_direct" or fb_id == "_blackhole" then
+										fb_valid = true
+									else
+										local fb_sec = uci_get(fb_id) or {}
+										if fb_sec[".type"] == "nodes" then
+											fb_valid = true
+											fb_label = fb_sec.remarks or fb_id
+										end
+									end
+								end
+								if fb_valid then
+									uci_set(node_id, entry.primary_opt, fb_id)
+									o.newNodeId = fb_id
+									log(1, i18n.translatef("Update [%s]", o.remarks) .. " " .. string.format("Node [%s] not found after update, switched to fallback: %s", old_remark, fb_label))
+								elseif entry.is_default then
+									uci_set(node_id, entry.primary_opt, "_blackhole")
+									o.newNodeId = "_blackhole"
+									log(1, i18n.translatef("Update [%s]", o.remarks) .. " " .. string.format("Node [%s] not found after update and no fallback set, switched to _blackhole", old_remark))
+								else
+									uci_del(node_id, entry.primary_opt)
+									o.newNodeId = nil
+									log(1, i18n.translatef("Update [%s]", o.remarks) .. " " .. string.format("Node [%s] not found after update and no fallback set, cleared", old_remark))
+								end
+							end
+						}
+					end
+				end
+
+				local proxy_node_id = node[entry.proxy_tag_opt]
+				if proxy_node_id and proxy_node_id ~= "" then
+					local proxy_section = uci_get(proxy_node_id) or {}
+					if proxy_section[".type"] == "nodes" then
+						CONFIG[#CONFIG + 1] = {
+							log = true,
+							strict_remark = true,
+							currentNode = proxy_section,
+							remarks = i18n.translatef("Shunt [%s] node", entry.remarks .. " " .. i18n.translate("Preproxy")),
+							set = function(o, server)
+								if server and server ~= "" then
+									uci_set(node_id, entry.proxy_tag_opt, server)
+									o.newNodeId = server
+								else
+									uci_del(node_id, entry.proxy_tag_opt)
+									o.newNodeId = nil
+								end
+							end,
+							delete = function(o)
+								uci_del(node_id, entry.proxy_tag_opt)
+								o.newNodeId = nil
 							end
 						}
 					end
@@ -332,6 +423,7 @@ do
 				for k, b_node_id in pairs(node.balancing_node) do
 					currentNodes[#currentNodes + 1] = {
 						log = true,
+						strict_remark = true,
 						node = b_node_id,
 						currentNode = (function()
 							local section = uci_get(b_node_id) or {}
@@ -368,6 +460,7 @@ do
 				if section[".type"] == "nodes" then
 					CONFIG[#CONFIG + 1] = {
 						log = true,
+						strict_remark = true,
 						id = node_id,
 						remarks = i18n.translatef("Xray Load Balancing node [%s] backup node", node_id),
 						currentNode = section,
@@ -389,6 +482,7 @@ do
 				for k, u_node_id in pairs(node.urltest_node) do
 					currentNodes[#currentNodes + 1] = {
 						log = true,
+						strict_remark = true,
 						node = u_node_id,
 						currentNode = (function()
 							local section = uci_get(u_node_id) or {}
@@ -461,22 +555,33 @@ do
 		end
 	end)
 
-	for k, v in pairs(CONFIG) do
-		if v.currentNodes and type(v.currentNodes) == "table" then
-			for kk, vv in pairs(v.currentNodes) do
-				if vv.currentNode == nil then
-					CONFIG[k].currentNodes[kk] = nil
+	local config_count = #CONFIG
+	for k = 1, config_count do
+		local v = CONFIG[k]
+		if v then
+			if v.currentNodes and type(v.currentNodes) == "table" then
+				for kk, vv in pairs(v.currentNodes) do
+					if vv.currentNode == nil then
+						CONFIG[k].currentNodes[kk] = nil
+					end
 				end
-			end
-		else
-			if v.currentNode == nil then
-				if v.delete then
-					v.delete()
+			else
+				if v.currentNode == nil then
+					if v.delete then
+						v.delete()
+					end
+					CONFIG[k] = nil
 				end
-				CONFIG[k] = nil
 			end
 		end
 	end
+	local compacted_config = {}
+	for k = 1, config_count do
+		if CONFIG[k] ~= nil then
+			compacted_config[#compacted_config + 1] = CONFIG[k]
+		end
+	end
+	CONFIG = compacted_config
 end
 
 -- Retrieve subscribe information (remaining data allowance, expiration time).
@@ -1723,6 +1828,7 @@ local function curl(url, file, ua, mode, hwid)
 	if not url or url == "" then return 22, 404 end
 	local curl_args = {
 		"-fskL", "--retry 3", "--connect-timeout 3", "-H 'Accept: */*'", "-H 'Accept-Encoding: identity'",
+		"-H 'Cache-Control: no-cache'", "-H 'Pragma: no-cache'",
 		"--dump-header -", "-w '\\n%{http_code}'"
 	}
 	if ua and ua ~= "" and ua ~= "curl" then
@@ -1891,6 +1997,96 @@ local function select_node(nodes, config, parentConfig)
 				end
 			end
 		end
+		if config.strict_remark then
+			-- Strict remark matching (used for shunt primary/fallback/preproxy):
+			-- match ONLY exact remarks (preferring same group/type/endpoint), never switch to another node/country.
+			local target_remark = config.currentNode.remarks
+			local target_group = config.currentNode.group
+			if not server and target_remark and target_remark ~= "" then
+				-- 1. Exact remarks + group + type + address:port
+				for _, node in pairs(nodes) do
+					if node.remarks == target_remark and node.group == target_group
+						and config.currentNode.type and node.type == config.currentNode.type
+						and config.currentNode.address and config.currentNode.port and node.address and node.port
+						and (node.address .. ':' .. node.port == config.currentNode.address .. ':' .. config.currentNode.port) then
+						server = node[".name"]
+						if config.log == nil or config.log == true then
+							log(log_level, i18n.translatef("Update [%s]", config.remarks) .. " " .. i18n.translatef("First Matching node:") .. " " .. node.remarks)
+						end
+						break
+					end
+				end
+				-- 2. Exact remarks + group + type (handles rotating random addresses)
+				if not server then
+					for _, node in pairs(nodes) do
+						if node.remarks == target_remark and node.group == target_group
+							and config.currentNode.type and node.type == config.currentNode.type then
+							server = node[".name"]
+							if config.log == nil or config.log == true then
+								log(log_level, i18n.translatef("Update [%s]", config.remarks) .. " " .. i18n.translatef("Matching node:") .. " " .. node.remarks)
+							end
+							break
+						end
+					end
+				end
+				-- 3. Exact remarks + group
+				if not server then
+					for _, node in pairs(nodes) do
+						if node.remarks == target_remark and node.group == target_group then
+							server = node[".name"]
+							if config.log == nil or config.log == true then
+								log(log_level, i18n.translatef("Update [%s]", config.remarks) .. " " .. i18n.translatef("Matching node:") .. " " .. node.remarks)
+							end
+							break
+						end
+					end
+				end
+				-- 4. Exact remarks (any group)
+				if not server then
+					for _, node in pairs(nodes) do
+						if node.remarks == target_remark then
+							server = node[".name"]
+							if config.log == nil or config.log == true then
+								log(log_level, i18n.translatef("Update [%s]", config.remarks) .. " " .. i18n.translatef("Matching node:") .. " " .. node.remarks)
+							end
+							break
+						end
+					end
+				end
+				-- 5. Exact base_remark + group (handles switching between single-fetch and multi-fetch #1/#2/#3)
+				if not server then
+					local target_base = (config.currentNode.base_remark and config.currentNode.base_remark ~= "") and config.currentNode.base_remark or target_remark:gsub("%s+#%d+$", "")
+					if target_base and target_base ~= "" then
+						for _, node in pairs(nodes) do
+							local node_base = (node.base_remark and node.base_remark ~= "") and node.base_remark or (node.remarks and node.remarks:gsub("%s+#%d+$", ""))
+							if node_base == target_base and node.group == target_group then
+								server = node[".name"]
+								if config.log == nil or config.log == true then
+									log(log_level, i18n.translatef("Update [%s]", config.remarks) .. " " .. i18n.translatef("Matching node:") .. " " .. (node.remarks or ""))
+								end
+								break
+							end
+						end
+					end
+				end
+			end
+			if server then
+				if usedNodes then usedNodes[server] = current_id end
+				if parentConfig then
+					config.set(parentConfig, server)
+				else
+					config.set(config, server)
+				end
+			elseif config.on_missing then
+				config.on_missing(config)
+			elseif config.delete then
+				config.delete(config)
+				if config.log == nil or config.log == true then
+					log(log_level, i18n.translatef("Update [%s]", config.remarks) .. " " .. string.format("Node [%s] not found after update, cleared", target_remark or ""))
+				end
+			end
+			return
+		end
 		-- First priority: Type + Notes + IP + Port + Group
 		if not server then
 			for index, node in pairs(nodes) do
@@ -1972,13 +2168,23 @@ local function select_node(nodes, config, parentConfig)
 			end
 		end
 		if not parentConfig and not usedNodes then
-			-- If that doesn't work, just find one.
+			-- If that doesn't work, pick the first available normal node from the refreshed node list.
 			if not server then
-				if #nodes_table > 0 then
-					if config.log == nil or config.log == true then
-						log(log_level, i18n.translatef("Update [%s]", config.remarks) .. " " .. i18n.translatef("Unable to find the best matching node, now replaced with:") .. " " .. nodes_table[1].remarks)
+				local fallback_node
+				for _, node in pairs(nodes) do
+					if api.is_normal_node(node) then
+						fallback_node = node
+						break
 					end
-					server = nodes_table[1][".name"]
+				end
+				if not fallback_node and #nodes_table > 0 then
+					fallback_node = nodes_table[1]
+				end
+				if fallback_node then
+					if config.log == nil or config.log == true then
+						log(log_level, i18n.translatef("Update [%s]", config.remarks) .. " " .. i18n.translatef("Unable to find the best matching node, now replaced with:") .. " " .. (fallback_node.remarks or fallback_node[".name"]))
+					end
+					server = fallback_node[".name"]
 				end
 			end
 		end
@@ -2124,7 +2330,7 @@ local function update_node(manual)
 			nodes[#nodes + 1] = node
 		end)
 
-		for _, config in pairs(CONFIG) do
+		for _, config in ipairs(CONFIG) do
 			if config.currentNodes and #config.currentNodes > 0 then
 				if config.remarks and config.currentNodes[1].log ~= false then
 					log(1, i18n.translatef("Update [%s]", config.remarks))
@@ -2266,94 +2472,172 @@ local execute = function()
 			local cfgid = value[".name"]
 			local remark = value.remark or ""
 			local url = value.url or ""
+			local fetch_count = tonumber(value.fetch_count) or 1
+			if fetch_count < 1 then fetch_count = 1 elseif fetch_count > 20 then fetch_count = 20 end
+			local fetch_delay = tonumber(value.fetch_delay) or 0
+			if fetch_delay < 0 then fetch_delay = 0 elseif fetch_delay > 120 then fetch_delay = 120 end
 			local headers
 
-			local url_is_local
-			if fs.access(url) then
+			local url_is_local = fs.access(url)
+			if url_is_local then
+				fetch_count = 1
+			end
+
+			local function parse_single_file(file_path, resp_headers)
+				if luci.sys.call("[ -f " .. file_path .. " ] && sed -i -e '/^[ \t]*$/d' -e '/^[ \t]*\r$/d' " .. file_path) ~= 0 then
+					return nil
+				end
+				local f = io.open(file_path, "r")
+				if not f then return nil end
+				local stdout = f:read("*all")
+				f:close()
+				local raw_data = api.trim(stdout)
+				local auto_dns = value.domain_resolver == nil or value.domain_resolver == ""
+				local resolver
+				raw_data, resolver = parseClashNode(raw_data, remark, auto_dns)
+				if auto_dns and resolver then
+					-- Only enrich this run's sub_cfg; keep the subscription's Auto setting.
+					value.domain_resolver = resolver.domain_resolver
+					value.domain_resolver_dns = resolver.domain_resolver_dns
+					value.domain_resolver_dns_https = resolver.domain_resolver_dns_https
+				end
+				if resp_headers and resp_headers ~= "" and not subscribe_info_from_headers[cfgid] then
+					local info = parse_clash_sub_info(resp_headers)
+					if info then
+						-- Response-header account data takes precedence over node remarks.
+						subscribe_info[cfgid] = info
+						subscribe_info_from_headers[cfgid] = true
+					end
+				end
+				local list = parse_link(raw_data, "2", remark, value)
+				if auto_dns and resolver and resolver.nodes then
+					for _, node in ipairs(list) do
+						local dns = resolver.nodes[node.address:lower():gsub("%.$", "")]
+						if dns and (node.type == "Xray" or node.type == "sing-box") then
+							node.domain_resolver = dns.domain_resolver
+							node.domain_resolver_dns = dns.domain_resolver_dns
+							node.domain_resolver_dns_https = dns.domain_resolver_dns_https
+						end
+					end
+				end
+				return list
+			end
+
+			local parsed_nodes = nil
+			local fetch_ok = false
+
+			if url_is_local then
 				-- debug, reads local files.
 				log(1, i18n.translatef("Start subscribing: %s", '【' .. remark .. '】' .. url))
-				url_is_local = true
-				tmp_file = url
+				log_buffer = {}
+				value.http_code = 0
+				parsed_nodes = parse_single_file(url, nil)
+				fetch_ok = parsed_nodes ~= nil
 			else
 				local ua = value.user_agent
 				local access_mode = value.access_mode
 				local result = (not access_mode) and i18n.translatef("Auto") or (access_mode == "direct" and i18n.translatef("Direct") or (access_mode == "proxy" and i18n.translatef("Proxy") or i18n.translatef("Auto")))
-				log(1, i18n.translatef("Start subscribing: %s", '【' .. remark .. '】' .. url .. ' [' .. result .. ']'))
-				tmp_file = "/tmp/" .. cfgid
-				local return_code
-				return_code, value.http_code, headers = curl(url, tmp_file, ua, access_mode, value.hwid)
-				if return_code ~= 0 then
-					fail_list[#fail_list + 1] = value
-					luci.sys.call("rm -f " .. tmp_file)
+				local fetch_suffix = ""
+				if fetch_count > 1 then
+					fetch_suffix = fetch_delay > 0 and string.format(" (x%d, %ds delay)", fetch_count, fetch_delay) or string.format(" (x%d)", fetch_count)
 				end
-			end
-			if fs.access(tmp_file) then
-				if luci.sys.call("[ -f " .. tmp_file .. " ] && sed -i -e '/^[ \t]*$/d' -e '/^[ \t]*\r$/d' " .. tmp_file) == 0 then
-					local f = io.open(tmp_file, "r")
-					local stdout = f:read("*all")
-					f:close()
-					local raw_data = api.trim(stdout)
-					local auto_dns = value.domain_resolver == nil or value.domain_resolver == ""
-					local resolver
-					raw_data, resolver = parseClashNode(raw_data, remark, auto_dns)
-					if auto_dns and resolver then
-						-- Only enrich this run's sub_cfg; keep the subscription's Auto setting.
-						value.domain_resolver = resolver.domain_resolver
-						value.domain_resolver_dns = resolver.domain_resolver_dns
-						value.domain_resolver_dns_https = resolver.domain_resolver_dns_https
+				log(1, i18n.translatef("Start subscribing: %s", '【' .. remark .. '】' .. url .. ' [' .. result .. ']' .. fetch_suffix))
+				log_buffer = {}
+				local tmp_file = "/tmp/" .. cfgid
+				if fetch_count == 1 then
+					local return_code
+					return_code, value.http_code, headers = curl(url, tmp_file, ua, access_mode, value.hwid)
+					if return_code == 0 and fs.access(tmp_file) then
+						parsed_nodes = parse_single_file(tmp_file, headers)
+						fetch_ok = parsed_nodes ~= nil
 					end
-					if headers and headers ~= "" then
-						local info = parse_clash_sub_info(headers)
-						if info then
-							-- Response-header account data takes precedence over node remarks.
-							subscribe_info[cfgid] = info
-							subscribe_info_from_headers[cfgid] = true
+					luci.sys.call("rm -f " .. tmp_file)
+				else
+					local seen_keys = {}
+					local remark_order = {}
+					local buckets = {}
+					local succeeded = 0
+					for attempt = 1, fetch_count do
+						if attempt > 1 and fetch_delay > 0 then
+							luci.sys.call("sleep " .. fetch_delay)
 						end
-					end
-					-- Buffer parsing details until the parsed nodes are known to have changed.
-					log_buffer = {}
-					local parsed_nodes = parse_link(raw_data, "2", remark, value)
-					if auto_dns and resolver and resolver.nodes then
-						for _, node in ipairs(parsed_nodes) do
-							local dns = resolver.nodes[node.address:lower():gsub("%.$", "")]
-							if dns and (node.type == "Xray" or node.type == "sing-box") then
-								node.domain_resolver = dns.domain_resolver
-								node.domain_resolver_dns = dns.domain_resolver_dns
-								node.domain_resolver_dns_https = dns.domain_resolver_dns_https
+						local return_code, http_code, resp_headers = curl(url, tmp_file, ua, access_mode, value.hwid)
+						value.http_code = http_code
+						if return_code == 0 and fs.access(tmp_file) then
+							local list = parse_single_file(tmp_file, resp_headers)
+							if list then
+								succeeded = succeeded + 1
+								for _, node in ipairs(list) do
+									local orig_remark = node.remarks or ""
+									local dedup_key = orig_remark .. "\0" .. (node.type or "") .. "\0" .. (node.protocol or "") .. "\0" .. (node.address or "") .. "\0" .. tostring(node.port or "")
+									if not seen_keys[dedup_key] then
+										seen_keys[dedup_key] = true
+										if not buckets[orig_remark] then
+											buckets[orig_remark] = {}
+											remark_order[#remark_order + 1] = orig_remark
+										end
+										buckets[orig_remark][#buckets[orig_remark] + 1] = node
+									end
+								end
 							end
 						end
+						luci.sys.call("rm -f " .. tmp_file)
 					end
-					local old_md5 = value.md5 or ""
-					local md5_content = jsonStringify(parsed_nodes)
-					if value.domain_resolver and value.domain_resolver ~= "" and value.domain_resolver ~= "disable" then
-						local protocol = value.domain_resolver
-						local dns = (protocol == "udp" or protocol == "tcp") and value.domain_resolver_dns or ""
-						local doh = protocol == "https" and value.domain_resolver_dns_https or ""
-						md5_content = md5_content .. jsonStringify({protocol, dns or "", doh or ""})
-					end
-					local new_md5 = #parsed_nodes > 0 and api.md5_string(md5_content) or ""
-					-- Skip rewriting nodes only when both nodes and effective DNS are unchanged.
-					if not manual_sub and new_md5 ~= "" and old_md5 == new_md5 then
-						log_buffer = nil
-						log(1, i18n.translatef("Subscription: [%s] No changes, no update required.", remark))
-					else
-						flush_log_buffer()
-						if #parsed_nodes > 0 then
-							nodeResult[#nodeResult + 1] = {
-								remark = remark,
-								list = parsed_nodes,
-								sub_cfg = value,
-								md5 = new_md5
-							}
+					if succeeded > 0 then
+						fetch_ok = true
+						parsed_nodes = {}
+						local multi_remark_count = 0
+						for _, orig_remark in ipairs(remark_order) do
+							local items = buckets[orig_remark]
+							if #items == 1 then
+								items[1].base_remark = orig_remark
+								parsed_nodes[#parsed_nodes + 1] = items[1]
+							else
+								multi_remark_count = multi_remark_count + 1
+								table.sort(items, function(a, b)
+									local ka = (a.address or "") .. ":" .. tostring(a.port or "") .. ":" .. (a.protocol or "")
+									local kb = (b.address or "") .. ":" .. tostring(b.port or "") .. ":" .. (b.protocol or "")
+									return ka < kb
+								end)
+								for idx, item in ipairs(items) do
+									item.base_remark = orig_remark
+									item.remarks = orig_remark .. " #" .. idx
+									parsed_nodes[#parsed_nodes + 1] = item
+								end
+							end
 						end
+						log(1, string.format("Multi-fetch [%s]: %d/%d fetches succeeded, collected %d unique nodes (%d multi-address remarks).", remark, succeeded, fetch_count, #parsed_nodes, multi_remark_count))
 					end
-				else
-					fail_list[#fail_list + 1] = value
 				end
-				if url_is_local then
-					value.http_code = 0
+			end
+
+			if not fetch_ok then
+				flush_log_buffer()
+				fail_list[#fail_list + 1] = value
+			else
+				local old_md5 = value.md5 or ""
+				local md5_content = jsonStringify(parsed_nodes)
+				if value.domain_resolver and value.domain_resolver ~= "" and value.domain_resolver ~= "disable" then
+					local protocol = value.domain_resolver
+					local dns = (protocol == "udp" or protocol == "tcp") and value.domain_resolver_dns or ""
+					local doh = protocol == "https" and value.domain_resolver_dns_https or ""
+					md5_content = md5_content .. jsonStringify({protocol, dns or "", doh or ""})
+				end
+				local new_md5 = #parsed_nodes > 0 and api.md5_string(md5_content) or ""
+				-- Skip rewriting nodes only when both nodes and effective DNS are unchanged.
+				if not manual_sub and new_md5 ~= "" and old_md5 == new_md5 then
+					log_buffer = nil
+					log(1, i18n.translatef("Subscription: [%s] No changes, no update required.", remark))
 				else
-					luci.sys.call("rm -f " .. tmp_file)
+					flush_log_buffer()
+					if #parsed_nodes > 0 then
+						nodeResult[#nodeResult + 1] = {
+							remark = remark,
+							list = parsed_nodes,
+							sub_cfg = value,
+							md5 = new_md5
+						}
+					end
 				end
 			end
 		end

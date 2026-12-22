@@ -2122,6 +2122,27 @@ function match_node_rule(name, rule)
 end
 
 local normal_nodes = {}
+function get_remark_groups()
+	local seen = {}
+	local order = {}
+	for _, e in ipairs(get_valid_nodes()) do
+		if e.node_type == "normal" and (not e.chain_proxy or e.chain_proxy == "") then
+			local raw_rem = e.remarks or ""
+			local base = (e.base_remark and e.base_remark ~= "") and e.base_remark or raw_rem:gsub("%s+#%d+$", "")
+			if base ~= "" then
+				if not seen[base] then
+					seen[base] = { base_remark = base, count = 0, groups = {} }
+					order[#order + 1] = seen[base]
+				end
+				seen[base].count = seen[base].count + 1
+				local g = (e.group and e.group ~= "") and e.group or "default"
+				seen[base].groups[g] = true
+			end
+		end
+	end
+	return order
+end
+
 function get_batch_nodes(node)
 	if #normal_nodes == 0 then
 		for k, e in ipairs(get_valid_nodes()) do
@@ -2129,10 +2150,33 @@ function get_batch_nodes(node)
 				normal_nodes[#normal_nodes + 1] = {
 					id = e[".name"],
 					remarks = e["remarks"],
+					base_remark = e["base_remark"],
 					group = e["group"]
 				}
 			end
 		end
+	end
+	if node.node_add_mode == "remark" then
+		local target = node.node_remark
+		if not target or target == "" then return {} end
+		local group_filter = nil
+		if node.node_group and node.node_group ~= "" then
+			group_filter = {}
+			for g in node.node_group:gmatch("%S+") do
+				group_filter[UrlDecode(g):lower()] = true
+			end
+		end
+		local nodes = {}
+		for _, v in ipairs(normal_nodes) do
+			local gn = ((v.group and v.group ~= "") and v.group or "default"):lower()
+			if not group_filter or group_filter[gn] then
+				local v_base = (v.base_remark and v.base_remark ~= "") and v.base_remark or (v.remarks and v.remarks:gsub("%s+#%d+$", ""))
+				if v_base == target or v.remarks == target then
+					nodes[#nodes + 1] = v.id
+				end
+			end
+		end
+		return nodes
 	end
 	if not node.node_group or node.node_group == "" then return {} end
 	local nodes = {}

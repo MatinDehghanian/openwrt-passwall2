@@ -152,7 +152,7 @@ function gen_outbound(flag, node, tag, proxy_table)
 			record_fragment = (proxy_table.record_fragment and node.protocol ~= "naive" and node.protocol ~= "masque" and not node.hysteria2_realms) and true or nil
 		end
 
-		if node.type ~= "sing-box" then
+		if node.type ~= "sing-box" or node.protocol == "_balancing" then
 			local new_port
 			local run_socks_instance = true
 			if NO_RUN then
@@ -1497,7 +1497,7 @@ function gen_config(var)
 			end
 			-- new urltest
 			local ut_nodes
-			if _node.node_add_mode and _node.node_add_mode == "batch" then
+			if _node.node_add_mode and (_node.node_add_mode == "batch" or _node.node_add_mode == "remark") then
 				ut_nodes = api.get_batch_nodes(_node)
 			else
 				ut_nodes = _node.urltest_node
@@ -1762,6 +1762,8 @@ function gen_config(var)
 								interrupt_exist_connections = false,
 							})
 							return rule_name
+						elseif not primary_tag then
+							return fallback_tag
 						end
 					end
 				end

@@ -262,7 +262,7 @@ proxy_tag_node.remove = function(self, section)
 	return m:del(current_node_id, shunt_rules[section]["_proxy_tag_option"])
 end
 
-_fallback = s2:option(ListValue, "_fallback", string.format('<a style="color:#11cdef" title="%s">%s</a>',
+_fallback = s2:option(Value, "_fallback", string.format('<a style="color:#11cdef" title="%s">%s</a>',
 	translate("Switch to this node automatically when the primary node has no connection."),
 	translate("Fallback")))
 _fallback.template = m:template_path("/cbi/nodes_listvalue")
@@ -276,6 +276,9 @@ end
 _fallback.write = function(self, section, value)
 	if node_save_before and node_save_before ~= current_node_id then return end
 	if load_shunt == "1" then return end
+	if value and value ~= "" and value ~= "_direct" and value ~= "_blackhole" and not m:get(value) then
+		return m:del(current_node_id, shunt_rules[section]["_fallback_option"])
+	end
 	return m:set(current_node_id, shunt_rules[section]["_fallback_option"], value)
 end
 _fallback.remove = function(self, section)

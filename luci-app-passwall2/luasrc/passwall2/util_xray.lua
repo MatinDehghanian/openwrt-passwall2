@@ -65,6 +65,28 @@ function gen_outbound(flag, node, tag, proxy_table)
 			noise = (proxy_table.noise and not node.hysteria2_realms) and true or nil
 		end
 
+		local xray_ss_methods = {
+			["none"] = true,
+			["aes-128-gcm"] = true,
+			["aes-256-gcm"] = true,
+			["chacha20-ietf-poly1305"] = true,
+			["chacha20-poly1305"] = true,
+			["xchacha20-ietf-poly1305"] = true,
+			["xchacha20-poly1305"] = true,
+			["2022-blake3-aes-128-gcm"] = true,
+			["2022-blake3-aes-256-gcm"] = true,
+			["2022-blake3-chacha20-poly1305"] = true,
+		}
+		if node.type == "sing-box" and node.protocol == "shadowsocks"
+			and (not node.shadowtls or node.shadowtls == "0" or node.shadowtls == "")
+			and (not node.plugin or node.plugin == "" or node.plugin == "none")
+			and (not node.chain_proxy or node.chain_proxy == "")
+			and node.ss_method and xray_ss_methods[node.ss_method] then
+			node = api.clone(node)
+			node.type = "Xray"
+			node.transport = "raw"
+		end
+
 		if node.type ~= "Xray" then
 			local new_port
 			local run_socks_instance = true
@@ -1192,7 +1214,7 @@ function gen_config(var)
 		end
 		-- new balancer
 		local blc_nodes
-		if _node.node_add_mode and _node.node_add_mode == "batch" then
+		if _node.node_add_mode and (_node.node_add_mode == "batch" or _node.node_add_mode == "remark") then
 			blc_nodes = api.get_batch_nodes(_node)
 		else
 			blc_nodes = _node.balancing_node
@@ -1535,9 +1557,12 @@ function gen_config(var)
 				if not fallback_node_id or fallback_node_id == "" or fallback_node_id == _node_id or _node_id == "_blackhole" or (_node_id == "_default" and rule_name ~= "default") then
 					fallback_node_id = nil
 				end
+				local primary_missing = false
 				if fallback_node_id and _node_id ~= "_direct" then
 					local primary_node_obj = get_node_by_id(_node_id)
-					if not primary_node_obj or primary_node_obj.protocol == "_balancing" then
+					if not primary_node_obj then
+						primary_missing = true
+					elseif primary_node_obj.protocol == "_balancing" then
 						fallback_node_id = nil
 					end
 				end
@@ -1552,12 +1577,12 @@ function gen_config(var)
 						local fb_node = get_node_by_id(fallback_node_id)
 						if fb_node then
 							if fb_node.protocol == "_balancing" then
-								local _, fb_loopback = gen_balancer(fb_node, "fb-" .. rule_name)
+								local _, fb_loopback = gen_balancer(fb_node, "fb-" .. rule_name .. "-out")
 								if fb_loopback then
 									fallback_tag = fb_loopback.tag
 								end
 							else
-								fallback_tag = gen_outbound_get_tag(flag, fallback_node_id, "fb-" .. rule_name, {
+								fallback_tag = gen_outbound_get_tag(flag, fallback_node_id, "fb-" .. rule_name .. "-out", {
 									fragment = xray_settings.fragment == "1",
 									noise = xray_settings.noise == "1",
 								})
@@ -1566,9 +1591,12 @@ function gen_config(var)
 					end
 
 					if fallback_tag then
+						if primary_missing then
+							return fallback_tag
+						end
 						local primary_tag = nil
 						if _node_id == "_direct" then
-							primary_tag = "sfb-" .. rule_name
+							primary_tag = "sfb-" .. rule_name .. "-out"
 							table.insert(outbounds, {
 								tag = primary_tag,
 								protocol = "freedom",
@@ -1585,9 +1613,9 @@ function gen_config(var)
 							if preproxy_node_id then
 								proxy_table.chain_proxy = "2"
 								proxy_table.to_node = _node_id
-								primary_tag = gen_outbound_get_tag(flag, preproxy_node_id, "sfb-" .. rule_name, proxy_table)
+								primary_tag = gen_outbound_get_tag(flag, preproxy_node_id, "sfb-" .. rule_name .. "-out", proxy_table)
 							else
-								primary_tag = gen_outbound_get_tag(flag, _node_id, "sfb-" .. rule_name, proxy_table)
+								primary_tag = gen_outbound_get_tag(flag, _node_id, "sfb-" .. rule_name .. "-out", proxy_table)
 							end
 						end
 
@@ -1600,7 +1628,7 @@ function gen_config(var)
 								strategy = { type = "leastPing" }
 							})
 							ensure_observatory_selector(primary_tag:sub(1, 4) == "sfb-" and "sfb-" or primary_tag)
-							local loopback_outbound = gen_loopback(rule_name, "sfb-" .. rule_name)
+							local loopback_outbound = gen_loopback(rule_name, "sfb-" .. rule_name .. "-out")
 							if loopback_outbound then
 								table.insert(rules, {
 									inboundTag = { loopback_outbound.settings.inboundTag },
@@ -1608,6 +1636,8 @@ function gen_config(var)
 								})
 								return loopback_outbound.tag
 							end
+						else
+							return fallback_tag
 						end
 					end
 				end

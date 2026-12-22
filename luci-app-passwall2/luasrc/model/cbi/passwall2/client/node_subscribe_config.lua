@@ -119,6 +119,26 @@ o.validate = function(self, value)
 	return value:gsub("%s+", ""):gsub("%z", "")
 end
 
+o = s:option(Value, "fetch_count", translate("Fetch Count"))
+o.datatype = "and(uinteger,range(1,20))"
+o.default = "1"
+o:value("1", "1 (" .. translate("Default") .. ")")
+o:value("3", "3")
+o:value("5", "5")
+o:value("8", "8")
+o:value("10", "10")
+o.description = translate("Fetch the subscription URL multiple consecutive times per update and merge all unique addresses for each remark.")
+
+o = s:option(Value, "fetch_delay", translate("Fetch Delay (seconds)"))
+o.datatype = "and(uinteger,range(0,120))"
+o.default = "0"
+o:value("0", "0 (" .. translate("No delay") .. ")")
+o:value("5", "5s")
+o:value("16", "16s")
+o:value("20", "20s")
+o:value("30", "30s")
+o.description = translate("Wait time in seconds between consecutive fetches when Fetch Count > 1 (useful if the subscription server caches responses briefly, e.g. 15s).")
+
 o = s:option(ListValue, "domain_resolver", translate("Domain DNS Resolve"))
 o.description = translate("If the node address is a domain name, this DNS will be used for resolution.") .. "<br>" ..
 		translate("Supports only Xray or Sing-box node types.") .. "<br>" .. string.format('<font color="red">%s</font>',

@@ -74,8 +74,9 @@ local tab_name = self.tab_name
 	function check_fakedns(id, val) {
 		const dom_id = "cbid.table." + id + ".";
 		const fakedns_dom = document.getElementById(dom_id + "_fakedns");
-		if (!val) {
+		if (val === undefined || val === null) {
 			const selectNode = document.getElementById(dom_id + "_node");
+			if (!selectNode) return;
 			val = selectNode.value;
 		}
 		if (fakedns_dom) {
@@ -92,8 +93,9 @@ local tab_name = self.tab_name
 		const dom_id = "cbid.table." + id + ".";
 		const cbid = dom_id + "_proxy_tag";
 		const proxy_tag_dom = document.getElementById(cbid + ".main");
-		if (!val) {
+		if (val === undefined || val === null) {
 			const selectNode = document.getElementById(dom_id + "_node");
+			if (!selectNode) return;
 			val = selectNode.value;
 		}
 		if (val == "" || val.startsWith("_") || val.startsWith("socks_") || !normal_list.find(element => element.id == val)) {
@@ -113,8 +115,9 @@ local tab_name = self.tab_name
 		const dom_id = "cbid.table." + id + ".";
 		const cbid = dom_id + "_fallback";
 		const fallback_dom = document.getElementById(cbid + ".main");
-		if (!val) {
+		if (val === undefined || val === null) {
 			const selectNode = document.getElementById(dom_id + "_node");
+			if (!selectNode) return;
 			val = selectNode.value;
 		}
 		if (val == "" || val == "_blackhole" || val == "_default") {

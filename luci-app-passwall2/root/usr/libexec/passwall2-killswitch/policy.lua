@@ -27,7 +27,7 @@ local function is_numeric_ip(s)
     if a then
         return tonumber(a) <= 255 and tonumber(b) <= 255 and tonumber(c) <= 255 and tonumber(d) <= 255
     end
-    return s:find(":", 1, true) ~= nil and s:match("^[%x:]+$") ~= nil
+    return s:find(":", 1, true) ~= nil and s:match("^[%x:.]+$") ~= nil
 end
 
 local function read_nft_set_elements(set_name)
@@ -122,7 +122,7 @@ function M.read(u, direct_ip_path)
     local active_group = (node.shunt_group or ""):lower()
     u:foreach(config, "shunt_rules", function(r)
         local key = r[".name"]
-        if (r.group or ""):lower() ~= active_group or not r.remarks or not node[key] or node[key] == "" then return end
+        if (r.group or ""):lower() ~= active_group or not node[key] or node[key] == "" then return end
         local inherited = node[key] == "_default"
         local restricted = r.invert == "1"
         for _, name in ipairs({"protocol", "inbound", "source", "sourcePort", "port"}) do
@@ -137,7 +137,7 @@ function M.read(u, direct_ip_path)
         end
         result.rules[#result.rules+1] = {
             id = key,
-            label = r.remarks,
+            label = r.remarks or key,
             action = inherited and result.default or target(node[key]),
             inherited = inherited,
             fallback = fb_action,

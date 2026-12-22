@@ -104,8 +104,6 @@ if nft list ruleset | grep -q '^[[:space:]]*flowtable '; then
 	fail_closed "Flowtable remains active; protection cannot be guaranteed"
 fi
 if [ "$mode" = smart ]; then
-	# Revoke old Direct permissions before rebuilding a changed shunt.
-	load_rules "$tmp/rescue" || fail_closed "Cannot retire previous policy"
 	POLICY_DIR="$tmp" lua -e 'dofile("/usr/libexec/passwall2-killswitch/policy.lua").generate(require("uci").cursor(), os.getenv("POLICY_DIR"))' 2>/dev/null || fail_closed "Cannot compile PassWall2 shunt, Direct IP List, or GeoIP data"
 fi
 "$BASE/render" "$mode" "$tmp/devices" "$tmp/endpoints" "$tmp" > "$tmp/rules" || fail_closed "Invalid preferences or address policy"

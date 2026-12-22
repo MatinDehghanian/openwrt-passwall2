@@ -327,16 +327,26 @@ end
 function connect_status()
 	local e = {}
 	e.use_time = ""
-	local url = http.formvalue("url")
-	local result = luci.sys.exec('curl --connect-timeout 3 -o /dev/null -I -sk -A "Mozilla/5.0" -w "%{http_code}:%{time_appconnect}" ' .. url)
-	local code = tonumber(luci.sys.exec("echo -n '" .. result .. "' | awk -F ':' '{print $1}'") or "0")
+	local url = http.formvalue("url") or ""
+	local req_type = http.formvalue("type") or ""
+	local safe_url = "'" .. url:gsub("'", "'\\''") .. "'"
+	local curl_cmd
+	if req_type == "gemini" then
+		curl_cmd = 'curl --connect-timeout 3 --max-time 6 -L --max-redirs 3 -o /dev/null -sk -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" -w "%{http_code}:%{time_appconnect}" ' .. safe_url
+	else
+		curl_cmd = 'curl --connect-timeout 3 -o /dev/null -I -sk -A "Mozilla/5.0" -w "%{http_code}:%{time_appconnect}" ' .. safe_url
+	end
+	local result = luci.sys.exec(curl_cmd) or ""
+	local code_str, use_time_str = result:match("^(%d+):([%d%.]+)")
+	local code = tonumber(code_str) or 0
 	if code ~= 0 then
-		local use_time = luci.sys.exec("echo -n '" .. result .. "' | awk -F ':' '{print $2}'")
-		if use_time:find("%.") then
+		local use_time = tonumber(use_time_str) or 0
+		if use_time_str:find("%.") then
 			e.use_time = string.format("%.2f", use_time * 1000)
 		else
 			e.use_time = string.format("%.2f", use_time / 1000)
 		end
+		e.http_code = code
 		e.ping_type = "curl"
 	end
 	http_write_json(e)

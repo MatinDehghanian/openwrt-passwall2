@@ -82,6 +82,7 @@ if load_balancing_options then -- [[ Load balancing Start ]]
 	o:depends({ protocol = "_balancing" })
 	o.default = "manual"
 	o:value("manual", translate("Manual"))
+	o:value("remark", translate("By Remark"))
 	o:value("batch", translate("Batch"))
 
 	o = s:option(MultiValue, "balancing_node", translate("Load balancing node list"), translate("Load balancing node list, <a target='_blank' href='https://xtls.github.io/config/routing.html#balancerobject'>document</a>"))
@@ -99,8 +100,16 @@ if load_balancing_options then -- [[ Load balancing Start ]]
 		end
 	end
 
+	o = s:option(Value, "node_remark", translate("Select Remark"))
+	o:depends({ node_add_mode = "remark" })
+	for _, rg in ipairs(api.get_remark_groups()) do
+		o:value(rg.base_remark, string.format("%s (%d)", rg.base_remark, rg.count))
+	end
+	o.description = translate("Automatically balances across all nodes sharing this exact remark (including #1, #2, #3 from multi-fetch subscriptions), even after subscription updates.")
+
 	o = s:option(MultiValue, "node_group", translate("Select Group"))
 	o:depends({ node_add_mode = "batch" })
+	o:depends({ node_add_mode = "remark" })
 	o.widget = "checkbox"
 	o:value("default", translate("default"))
 	for k, v in pairs(groups) do

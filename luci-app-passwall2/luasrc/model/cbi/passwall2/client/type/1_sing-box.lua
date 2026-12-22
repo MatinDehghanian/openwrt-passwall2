@@ -73,6 +73,9 @@ if version_ge_1_15_0 and singbox_tags:find("with_quic") then
 	o:value("masque", "MASQUE")
 end
 o:value("_urltest", translate("URLTest"))
+if api.finded_com("xray") then
+	o:value("_balancing", translate("Balancing"))
+end
 o:value("_shunt", translate("Shunt"))
 o:value("_iface", translate("Custom Interface"))
 
@@ -83,21 +86,130 @@ if formvalue_proto then
 end
 
 local load_urltest_options = protocol_val == "_urltest"
+local load_balancing_options = protocol_val == "_balancing"
 local load_shunt_options = protocol_val == "_shunt"
 local load_iface_options = protocol_val == "_iface"
 local load_normal_options = true
-if load_urltest_options or load_shunt_options or load_iface_options then
+if load_urltest_options or load_balancing_options or load_shunt_options or load_iface_options then
 	load_normal_options = nil
 end
 
 local netdev_list = api.get_network_devices()
 local node_list = api.get_node_list()
 
+if load_balancing_options then -- [[ Load balancing Start ]]
+	o = s:option(ListValue, "node_add_mode", translate("Node Addition Method"))
+	o:depends({ protocol = "_balancing" })
+	o.default = "remark"
+	o:value("remark", translate("By Remark"))
+	o:value("manual", translate("Manual"))
+	o:value("batch", translate("Batch"))
+
+	o = s:option(MultiValue, "balancing_node", translate("Load balancing node list"))
+	o:depends({ node_add_mode = "manual" })
+	o.widget = "checkbox"
+	o.cast = "table"
+	o.template = m:template_path("/cbi/nodes_multivalue")
+	o.group = {}
+	for k1, v1 in pairs(node_list) do
+		if k1 == "socks_list" or k1 == "normal_list" then
+			for i, v in ipairs(v1) do
+				o:value(v.id, v.remark)
+				o.group[#o.group+1] = v.group or ""
+			end
+		end
+	end
+
+	o = s:option(Value, "node_remark", translate("Select Remark"))
+	o:depends({ node_add_mode = "remark" })
+	for _, rg in ipairs(api.get_remark_groups()) do
+		o:value(rg.base_remark, string.format("%s (%d)", rg.base_remark, rg.count))
+	end
+	o.description = translate("Automatically balances across all nodes sharing this exact remark (including #1, #2, #3 from multi-fetch subscriptions), even after subscription updates.")
+
+	o = s:option(MultiValue, "node_group", translate("Select Group"))
+	o:depends({ node_add_mode = "batch" })
+	o:depends({ node_add_mode = "remark" })
+	o.widget = "checkbox"
+	o:value("default", translate("default"))
+	for k, v in pairs(groups) do
+		o:value(api.UrlEncode(k), k)
+	end
+
+	o = s:option(Value, "node_match_rule", translate("Node Matching Rules"))
+	o:depends({ node_add_mode = "batch" })
+	local descrStr = "Example: <code>^A && B && !C && D$</code><br>"
+	descrStr = descrStr .. "This means the node remark must start with A (^), include B, exclude C (!), and end with D ($).<br>"
+	descrStr = descrStr .. "Conditions are joined by <code>&&</code> (AND), and their order does not affect the result.<br>"
+	descrStr = descrStr .. "Multiple groups can be separated by <code>||</code> (OR), matching succeeds if any group matches.<br>"
+	descrStr = descrStr .. "Example: <code>A && B || C && D</code> means (A AND B) OR (C AND D)."
+	o.description = translate(descrStr)
+
+	o = s:option(ListValue, "balancingStrategy", translate("Balancing Strategy"))
+	o:depends({ protocol = "_balancing" })
+	o:value("roundRobin")
+	o:value("random")
+	o:value("leastPing")
+	o:value("leastLoad")
+	o.default = "roundRobin"
+
+	o = s:option(ListValue, "fallback_node", translate("Fallback Node"))
+	o.group = {"",""}
+	o:value("", translate("Close(Not use)"))
+	o:value("_direct", translate("Direct Connection"))
+	o:depends({ protocol = "_balancing" })
+	o.template = m:template_path("/cbi/nodes_listvalue")
+	for k1, v1 in pairs(node_list) do
+		if k1 == "socks_list" or k1 == "normal_list" or k1 == "urltest_list" then
+			for i, v in ipairs(v1) do
+				o:value(v.id, v.remark)
+				o.group[#o.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
+			end
+		end
+	end
+
+	o = s:option(Flag, "useCustomProbeUrl", translate("Use Custom Probe URL"), translate("By default the built-in probe URL will be used, enable this option to use a custom probe URL."))
+	o:depends({ protocol = "_balancing" })
+
+	o = s:option(Value, "probeUrl", translate("Probe URL"))
+	o:depends({ useCustomProbeUrl = true })
+	o:value("https://cp.cloudflare.com/", "Cloudflare")
+	o:value("https://www.gstatic.com/generate_204", "Gstatic")
+	o:value("https://www.google.com/generate_204", "Google")
+	o:value("https://www.youtube.com/generate_204", "YouTube")
+	o.default = o.keylist[3]
+	o.description = translate("The URL used to detect the connection status.")
+
+	o = s:option(Value, "probeInterval", translate("Probe Interval"))
+	o:depends({ protocol = "_balancing" })
+	o.default = "1m"
+	o.placeholder = "1m"
+
+	o = s:option(Value, "expected", translate("Preferred Node Count"))
+	o:depends({ balancingStrategy = "leastLoad" })
+	o.datatype = "uinteger"
+	o.default = "2"
+	o.placeholder = "2"
+
+	o = s:option(Value, "maxRTT", translate("Maximum RTT (second)"))
+	o:depends({ balancingStrategy = "leastLoad" })
+	o.datatype = "and(uinteger,range(1,10))"
+	o.default = "1"
+	o.placeholder = "1"
+
+	o = s:option(Value, "tolerance", translate("Failure Tolerance (%)"))
+	o:depends({ balancingStrategy = "leastLoad" })
+	o.datatype = "and(uinteger,range(1,100))"
+	o.default = "10"
+	o.placeholder = "10"
+end -- [[ Load balancing End ]]
+
 if load_urltest_options then -- [[ URLTest Start ]]
 	o = s:option(ListValue, "node_add_mode", translate("Node Addition Method"))
 	o:depends({ protocol = "_urltest" })
 	o.default = "manual"
 	o:value("manual", translate("Manual"))
+	o:value("remark", translate("By Remark"))
 	o:value("batch", translate("Batch"))
 
 	o = s:option(MultiValue, "urltest_node", translate("URLTest node list"), translate("List of nodes to test, <a target='_blank' href='https://sing-box.sagernet.org/configuration/outbound/urltest'>document</a>"))
@@ -115,8 +227,16 @@ if load_urltest_options then -- [[ URLTest Start ]]
 		end
 	end
 
+	o = s:option(Value, "node_remark", translate("Select Remark"))
+	o:depends({ node_add_mode = "remark" })
+	for _, rg in ipairs(api.get_remark_groups()) do
+		o:value(rg.base_remark, string.format("%s (%d)", rg.base_remark, rg.count))
+	end
+	o.description = translate("Automatically balances across all nodes sharing this exact remark (including #1, #2, #3 from multi-fetch subscriptions), even after subscription updates.")
+
 	o = s:option(MultiValue, "node_group", translate("Select Group"))
 	o:depends({ node_add_mode = "batch" })
+	o:depends({ node_add_mode = "remark" })
 	o.widget = "checkbox"
 	o:value("default", translate("default"))
 	for k, v in pairs(groups) do
@@ -996,7 +1116,7 @@ end
 if not load_shunt_options then
 	o = s:option(ListValue, "chain_proxy", translate("Chain Proxy"))
 	o:value("", translate("Close(Not use)"))
-	if not (load_iface_options or load_urltest_options) then
+	if not (load_iface_options or load_urltest_options or load_balancing_options) then
 		-- Special node cannot be use pre-proxy.
 		o:value("1", translate("Preproxy Node"))
 		o:value("3", translate("Outbound Interface"))

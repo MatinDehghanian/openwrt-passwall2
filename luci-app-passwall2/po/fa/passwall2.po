@@ -2693,6 +2693,33 @@ msgstr "اتصال ابرآروان"
 msgid "X Connection"
 msgstr "اتصال X"
 
+msgid "Gemini Connection"
+msgstr "اتصال جمنای"
+
+msgid "Fetch Count"
+msgstr "تعداد دریافت پیاپی اشتراک"
+
+msgid "Fetch the subscription URL multiple consecutive times per update and merge all unique addresses for each remark."
+msgstr "لینک اشتراک را در هر آپدیت چند بار پشت سر هم دریافت می‌کند و تمام آدرس‌های یکتای هر ریمارک را استخراج و ادغام می‌کند."
+
+msgid "Fetch Delay (seconds)"
+msgstr "تاخیر بین دریافت‌ها (ثانیه)"
+
+msgid "No delay"
+msgstr "بدون تاخیر"
+
+msgid "Wait time in seconds between consecutive fetches when Fetch Count > 1 (useful if the subscription server caches responses briefly, e.g. 15s)."
+msgstr "مدت زمان انتظار به ثانیه بین هر بار دریافت در حالت مولتی‌فچ (اگر سرور اشتراک پاسخ را مثلاً برای ۱۵ ثانیه کش کند، مقدار ۱۶ یا ۲۰ ثانیه بگذارید)."
+
+msgid "By Remark"
+msgstr "بر اساس ریمارک"
+
+msgid "Select Remark"
+msgstr "انتخاب ریمارک"
+
+msgid "Automatically balances across all nodes sharing this exact remark (including #1, #2, #3 from multi-fetch subscriptions), even after subscription updates."
+msgstr "به‌صورت خودکار بین تمام گره‌هایی که این ریمارک دقیق را دارند (از جمله #1، #2، #3 در دریافت چندباره اشتراک) بالانس می‌کند، حتی پس از آپدیت اشتراک."
+
 msgid "Kill Switch"
 msgstr "کیل سوئیچ"
 

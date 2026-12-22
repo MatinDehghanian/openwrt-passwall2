@@ -393,6 +393,9 @@ run_socks() {
 		if [ "$protocol" == "_balancing" ] || [ "$protocol" == "_shunt" ] || [ "$protocol" == "_iface" ] || [ "$protocol" == "_urltest" ]; then
 			unset error_msg
 		fi
+		if [ "$protocol" == "_balancing" ] && [ -n "${XRAY_BIN}" ]; then
+			type="xray"
+		fi
 	fi
 
 	if [ -n "${error_msg}" ] && ([ -n "$(config_n_get $node hysteria_hop)" ] || [ -n "$(config_n_get $node hysteria2_hop)" ] || [ "$(config_n_get $node hysteria2_realms)" = "1" ]); then
@@ -844,8 +847,11 @@ acl_node() {
 		local _var=$(cat ${TMP_ACL_PATH}/acl_node_${nid} 2>/dev/null)
 		eval local ${_var}
 		local type=$(echo $(config_n_get $node type) | tr 'A-Z' 'a-z')
+		local protocol=$(config_n_get $node protocol)
 		[ -n "${type}" ] || continue
-		if [ "${type}" = "xray" ] && [ -n "${XRAY_BIN}" ]; then
+		if [ "${protocol}" = "_balancing" ] && [ -n "${XRAY_BIN}" ]; then
+			run_func="run_xray"
+		elif [ "${type}" = "xray" ] && [ -n "${XRAY_BIN}" ]; then
 			run_func="run_xray"
 		elif [ "${type}" = "sing-box" ] && [ -n "${SINGBOX_BIN}" ]; then
 			run_func="run_singbox"
